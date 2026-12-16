@@ -204,13 +204,15 @@ const activeCard = () => S.cards.find((c) => c.id === ui.cardId && !c.archived) 
 function pageDashboard() {
   const D = cardData(), T = totals(D, curYM), ms = monthsAsc(D);
   let hi = null, hiT = -1, max = 1;
-  ms.forEach((m) => { const t = mtot(m).total; if (t > hiT) { hiT = t; hi = m; } if (t > max) max = t; });
+  // from two months back, so nothing needs scrolling; phones show the first six
+  const from = ms.filter((m) => m.ym >= addM(curYM, -2)), shown = from.length ? from.slice(0, 8) : ms.slice(-8);
+  shown.forEach((m) => { const t = mtot(m).total; if (t > hiT) { hiT = t; hi = m; } if (t > max) max = t; });
   let i = 0;
   let h = '<div class="grid kpis">' +
     '<div class="counter kpi" style="--i:' + (i++) + '"><div class="k">Outstanding balance</div><div class="v owe n">' + money(T.owe) + '</div><div class="s">Unpaid on current and past bills ' + money(T.past) + '<br>Upcoming installments ' + money(T.fut) + '</div></div>' +
     '<div class="counter kpi" style="--i:' + (i++) + '"><div class="k">Statement date</div><div class="statement-day"><span>Every</span><input id="statementDay" aria-label="Statement day of the month" aria-describedby="statementDayHelp" type="number" min="1" max="31" step="1" inputmode="numeric" placeholder="Day" value="' + esc(activeCard().statementDay || (activeCard().statementDate ? Number(activeCard().statementDate.slice(-2)) : '')) + '"><span>of the Month</span></div><div class="help" id="statementDayHelp">Enter a day from 1 to 31. Saves automatically.</div></div></div>';
   h += '<section class="counter" style="--i:4;margin-bottom:20px" aria-label="Charges by month"><h2>Charges by month</h2><p class="help" style="margin:0">Tap a month to open its card.</p><div class="chart">' +
-    ms.map((m) => {
+    shown.map((m) => {
       const t = mtot(m), ht = Math.max(t.total ? 4 : 0, Math.round(t.total / max * 170)), oh = t.total ? Math.round(t.owe / t.total * ht) : 0, ph = ht - oh;
       return '<button class="col' + (m === hi ? ' hi' : '') + '" data-month="' + m.ym + '" type="button" aria-label="' + esc(ymLabel(m.ym)) + ' ' + money(t.total) + '">' + (m === hi ? '<span class="tag">Highest</span>' : '') + '<span class="cv">' + money0(t.total) + '</span><span class="bar" style="height:' + ht + 'px"><i class="p" style="height:' + ph + 'px"></i><i class="o" style="height:' + oh + 'px"></i></span><span class="cm">' + ymShort(m.ym) + '<small>' + m.ym.slice(2, 4) + '</small></span></button>';
     }).join('') + '</div><div class="legend"><span><i style="background:var(--olive)"></i>Paid</span><span><i style="background:var(--bronze)"></i>Outstanding</span></div></section>';
@@ -280,24 +282,35 @@ function pagePeople() {
   const cards = []; let i = 0;
   list.forEach((P) => {
     const nameHit = q && P.name.toLowerCase().indexOf(q) > -1;
-    const ls = P.lines.filter((l) => (ui.pm === 'all' || l.m.ym === ui.pm) && (!q || nameHit || l.it.d.toLowerCase().indexOf(q) > -1 || (l.s.n || '').toLowerCase().indexOf(q) > -1));
+    const ls = personLines(P);
     if (!ls.length && ((q && !nameHit) || ui.pm !== 'all')) return;
     let t = 0, p = 0; ls.forEach((l) => { t += Math.round(l.s.a * 100); p += Math.round(paidOf(l.s) * 100); });
     t /= 100; p /= 100; const owe = r2(t - p);
     const expanded = ui.openPeople.has(P.key);
-    let c = '<article class="counter tight pc" style="--i:' + Math.min(i++, 8) + '"><div class="pc-h"><div class="pc-name">' + esc(P.name) + '</div>' + (t === 0 ? '<span class="pill soon">No charges</span>' : (owe > 0.005 ? '<span class="pill owe">Balance</span>' : '<span class="pill ok">All paid</span>')) + '</div>' +
+    let c = '<article class="counter tight pc" style="--i:' + Math.min(i++, 8) + '"><div class="pc-h"><div class="pc-name">' + esc(P.name) + '</div><div class="pc-tools">' + (t === 0 ? '<span class="pill soon">No charges</span>' : (owe > 0.005 ? '<span class="pill owe">Balance</span>' : '<span class="pill ok">All paid</span>')) + personMenu(P, owe) + '</div></div>' +
       '<div class="sum"><div><span class="help">Total bill</span><b class="n">' + money(t) + '</b></div><div><span class="help">Outstanding</span><b class="n" style="color:' + (owe > 0.005 ? 'var(--bronze)' : 'var(--olive)') + '">' + money(owe) + '</b></div></div>';
     const by = {}; ls.forEach((l) => { (by[l.m.ym] = by[l.m.ym] || { m: l.m, rows: [] }).rows.push(l); });
     c += '<div class="row-act" style="margin-top:8px"><button class="plaque" data-toggle-person="' + esc(P.key) + '" aria-expanded="' + expanded + '" type="button">' + (expanded ? 'Hide all items' : 'Show all items') + '</button></div>';
     Object.keys(by).map((k) => by[k]).sort((a, b) => (a.m.ym < b.m.ym ? 1 : -1)).forEach((g) => {
       let gt = 0, gl = 0; g.rows.forEach((l) => { gt += l.s.a; gl += l.s.a - paidOf(l.s); });
-      c += '<div class="mg"><div class="mg-h"><span><b>' + esc(ymLabel(g.m.ym)) + '</b><br><span class="help">Due ' + esc(fshort(g.m.due)) + ' · ' + money(r2(gt)) + '</span></span><div class="row-act">' + (gl > 0.005 ? '<button class="plaque" data-allpaid="' + g.m.ym + '|' + esc(P.key) + '" type="button">Mark all paid</button>' : '<span class="pill ok">Paid</span>') + '</div></div><div' + (expanded ? '' : ' hidden') + '>' + g.rows.map(lineHTML).join('') + '</div></div>';
+      c += '<div class="mg"><div class="mg-h"><span><b>' + esc(ymLabel(g.m.ym)) + '</b><br><span class="help">Due ' + esc(fshort(g.m.due)) + ' · ' + money(r2(gt)) + '</span></span><div class="row-act">' + (gl > 0.005 ? '' : '<span class="pill ok">Paid</span>') + '</div></div><div' + (expanded ? '' : ' hidden') + '>' + g.rows.map(lineHTML).join('') + '</div></div>';
     });
     if (!ls.length) c += '<p class="help" style="margin:0">No charges yet.</p>';
-    c += '<div class="row-act" style="margin-top:auto;justify-content:space-between"><button class="plaque" data-charge-for="' + esc(P.name) + '" type="button">+ Add item</button><button class="btn2" data-soa="' + esc(P.key) + '" type="button">Statement (SOA)</button><button class="plaque warn" data-delete-person="' + esc(P.key) + '" type="button">' + (ui.sure === 'person:' + P.key ? 'Tap again to remove' : 'Delete person') + '</button></div></article>';
+    c += '<div class="row-act" style="margin-top:auto;justify-content:space-between"><button class="plaque" data-charge-for="' + esc(P.name) + '" type="button">+ Add item</button><button class="btn2" data-soa="' + esc(P.key) + '" type="button">Statement (SOA)</button></div></article>';
     cards.push(c);
   });
   return h + (cards.length ? '<div class="pgrid">' + cards.join('') + '</div>' : '<div class="empty">Nothing matches.</div>');
+}
+
+/* the charges a person's card is currently showing (month filter and search) */
+function personLines(P) {
+  const q = ui.q.trim().toLowerCase(), nameHit = q && P.name.toLowerCase().indexOf(q) > -1;
+  return P.lines.filter((l) => (ui.pm === 'all' || l.m.ym === ui.pm) && (!q || nameHit || l.it.d.toLowerCase().indexOf(q) > -1 || (l.s.n || '').toLowerCase().indexOf(q) > -1));
+}
+const TRASH = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>';
+function personMenu(P, owe) {
+  const key = esc(P.key);
+  return '<details class="more"><summary aria-label="Actions for ' + esc(P.name) + '">⋮</summary><div class="menu"><button type="button" data-rename-person="' + key + '">Rename</button>' + (owe > 0.005 ? '<button type="button" data-allperson="' + key + '">Mark all paid</button>' : '') + '<button type="button" class="danger" data-delete-person="' + key + '">' + TRASH + 'Delete person</button></div></details>';
 }
 
 /* statements: one receipt per person */
@@ -311,19 +324,8 @@ function receiptHTML(st) {
       return '<li class="i' + (paid ? ' pd' : '') + '"><span>' + esc(l.it.d) + (l.it.shares.length > 1 ? '<small>Your share of the ' + money(l.it.a) + ' bill</small>' : '') + (l.s.n ? '<small>' + esc(l.s.n) + '</small>' : '') + '</span><span class="n">' + money(l.s.a) + (paid ? '<small>Paid</small>' : '') + '</span></li>';
     }).join('')).join('') || '<li class="gl">Nothing unpaid</li>';
   const due = single ? fdue(m.due) : '';
-  return '<article class="receipt" aria-label="' + esc(title) + ' for ' + esc(st.name) + '"><div class="rh"><div class="seal" aria-hidden="true">' + esc(st.name.charAt(0).toUpperCase()) + '</div><div><div class="sign" style="color:var(--bronze)">' + title + '</div><h3>' + esc(st.name) + '</h3><div class="help">' + esc(sub) + '</div></div></div><div class="rb"><ol>' + rows + '</ol><div class="rtot"><div class="tr"><span>Total charges</span><span class="n">' + money(st.total) + '</span></div><div class="tr"><span>Paid so far</span><span class="n">' + money(st.paid) + '</span></div><div class="tr big"><span>Balance due</span><span class="n" style="color:' + (st.owe > 0.005 ? 'var(--bronze)' : 'var(--olive)') + '">' + money(st.owe) + '</span></div>' + (st.owe <= 0.005 ? '<span class="stamp">Paid in full</span>' : '') + '</div>' +
+  return '<article class="receipt" aria-label="' + esc(title) + ' for ' + esc(st.name) + '"><div class="rh"><div class="seal" aria-hidden="true">' + esc(st.name.charAt(0).toUpperCase()) + '</div><div><div class="sign" style="color:var(--bronze)">' + title + '</div><h3>' + esc(st.name) + '</h3><div class="help">' + esc(sub) + '</div></div></div><div class="rb"><ol' + (st.count > 10 ? ' class="cols"' : '') + '>' + rows + '</ol><div class="rtot"><div class="tr"><span>Total charges</span><span class="n">' + money(st.total) + '</span></div><div class="tr"><span>Paid so far</span><span class="n">' + money(st.paid) + '</span></div><div class="tr big"><span>Balance due</span><span class="n" style="color:' + (st.owe > 0.005 ? 'var(--bronze)' : 'var(--olive)') + '">' + money(st.owe) + '</span></div>' + (st.owe <= 0.005 ? '<span class="stamp">Paid in full</span>' : '') + '</div>' +
     '<p class="rfoot">' + (st.owe > 0.005 ? 'Please send ' + money(st.owe) + (single ? ' by ' + esc(due) : '') + '. Thank you!' : 'Thank you. Nothing more to pay.') + '</p></div></article>';
-}
-function receiptText(st) {
-  const D = cardData(), single = !!st.ym, m = single ? getM(D, st.ym) : null;
-  const out = ['CC TRACKER · ' + (single ? 'MONTHLY STATEMENT' : 'STATEMENT OF ACCOUNT'), 'Name: ' + st.name, single ? 'Bill: ' + ymLabel(st.ym) + ' (due ' + fdue(m.due) + ')' : 'All unpaid charges', ''];
-  let n = 0;
-  st.groups.forEach((g) => {
-    if (!single) out.push(ymLabel(g.m.ym) + ' (due ' + fdue(g.m.due) + ')');
-    g.rows.forEach((l) => { n++; out.push(n + '. ' + l.it.d + (l.it.shares.length > 1 ? ' (your share of ' + money(l.it.a) + ')' : '') + (l.s.n ? ' [' + l.s.n + ']' : '') + ' - ' + money(l.s.a) + (sPaid(l.s) ? ' [paid]' : '')); });
-  });
-  out.push('', 'Total: ' + money(st.total), 'Paid: ' + money(st.paid), 'Balance due: ' + money(st.owe));
-  return out.join('\n');
 }
 function pageStatements() {
   const D = cardData(), m = getM(D, ui.ym);
@@ -331,7 +333,7 @@ function pageStatements() {
   if (!m) return h + '<div class="counter"><div class="empty">There is no bill for ' + esc(ymLabel(ui.ym)) + '.</div></div>';
   const list = monthStatements(D, ui.ym).filter((st) => !ui.onlyOwing || st.owe > 0.005);
   if (!list.length) return h + '<div class="counter"><div class="empty">' + (ui.onlyOwing ? 'Nobody owes anything for ' + esc(ymLabel(m.ym)) + '. Untick the box above to see everyone.' : 'No charges this month.') + '</div></div>';
-  return h + '<div class="rgrid">' + list.map((st, i) => '<div class="rc" style="--i:' + Math.min(i, 8) + '">' + receiptHTML(st) + '<div class="row-act"><button class="btn2" data-copy="' + esc(st.key) + '" type="button">Copy as text</button>' + (st.owe > 0.005 ? '<button class="plaque" data-allpaid="' + m.ym + '|' + esc(st.key) + '" type="button">Mark all paid</button>' : '') + '</div></div>').join('') + '</div>';
+  return h + '<div class="rgrid">' + list.map((st, i) => '<div class="rc" style="--i:' + Math.min(i, 8) + '">' + receiptHTML(st) + '<div class="row-act"><button class="counter-btn" data-share="' + esc(st.key) + '" type="button">Share</button>' + (st.owe > 0.005 ? '<button class="plaque" data-allpaid="' + m.ym + '|' + esc(st.key) + '" type="button">Mark all paid</button>' : '') + '</div></div>').join('') + '</div>';
 }
 
 /* installments page */
@@ -360,10 +362,22 @@ function passwordField(id, label, autocomplete, minimum) {
   return '<div class="f"><label for="' + id + '">' + label + '</label><div class="password-entry"><input id="' + id + '" name="' + id + '" type="password" autocomplete="' + autocomplete + '"' + (minimum ? ' minlength="8"' : '') + ' required><button class="btn2" data-show-password="' + id + '" type="button" aria-controls="' + id + '" aria-pressed="false" aria-label="Show ' + label.toLowerCase() + '">Show</button></div></div>';
 }
 
+/* Settings screens: title and icon */
+const SETTINGS = {
+  look: ['Appearance', 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 3v18M12 8h7M12 12h9M12 16h7'],
+  password: ['Password', 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4'],
+  cards: ['Bank cards', 'M2 5h20v14H2zM2 10h20'],
+  people: ['People', 'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75'],
+  storage: ['Database usage', 'M4 6c0-4 16-4 16 0s-16 4-16 0zM4 6v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0'],
+  months: ['Delete a month', 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'],
+};
 function pageSettings() {
   const u = ui.storage, used = u && Number.isFinite(u.usedBytes) ? u.usedBytes : 0, limit = u && u.limitBytes || 1073741824;
-  const pct = Math.min(100, Math.max(0, used / limit * 100)), storage = ui.storageLoading ? '<p class="help">Loading database size…</p>' : u && !u.error ?
-    '<div class="storage-numbers"><b>' + esc(formatBytes(used)) + '</b><span class="help"> of ' + esc(formatBytes(limit)) + '</span><span class="help storage-percent">' + pct.toFixed(2) + '%</span></div><div class="storage-track" role="progressbar" aria-label="Neon database storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct.toFixed(2) + '"><i class="' + (pct >= 90 ? 'storage-high' : pct >= 75 ? 'storage-warn' : '') + '" style="width:' + pct.toFixed(2) + '%"></i></div><p class="help" style="margin:8px 0 0">Database size estimate against the Neon Free plan 1 GB reference. Neon may take time to reclaim space after deletions.</p>' :
+  const pct = Math.min(100, Math.max(0, used / limit * 100));
+  const share = pct > 0 && pct < 0.1 ? 'less than 0.1%' : pct.toFixed(1) + '%';
+  const advice = pct >= 90 ? 'Almost full. Back up now: saving stops when the limit is reached.' : pct >= 75 ? 'Getting full. Back up your data soon.' : 'Plenty of space. No action needed.';
+  const storage = ui.storageLoading ? '<p class="help">Loading database size…</p>' : u && !u.error ?
+    '<div class="storage-numbers"><b>' + esc(formatBytes(used)) + '</b><span class="help"> of ' + esc(formatBytes(limit)) + '</span><span class="help storage-percent">' + share + ' used</span></div><div class="storage-track" role="progressbar" aria-label="Neon database storage used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct.toFixed(2) + '"><i class="' + (pct >= 90 ? 'storage-high' : pct >= 75 ? 'storage-warn' : '') + '" style="width:' + pct.toFixed(2) + '%"></i></div><p style="margin:10px 0 0;font-weight:600' + (pct >= 75 ? ';color:var(--bronze)' : '') + '">' + advice + '</p><p class="help" style="margin:4px 0 12px">' + esc(formatBytes(Math.max(0, limit - used))) + ' free</p><button class="' + (pct >= 75 ? 'counter-btn' : 'btn2') + '" data-act="export" type="button">Back up data</button><p class="help" style="margin:8px 0 0">Database size estimate against the Neon Free plan 1 GB reference. Neon may take time to reclaim space after deletions.</p>' :
       '<p class="help">' + esc((u && u.error) || 'Storage usage is not available yet.') + '</p>';
   const cardMonths = monthsDesc(cardData());
   const settingsYears = [...new Set([curYM.slice(0, 4), ...cardMonths.map((m) => m.ym.slice(0, 4))])].sort().reverse();
@@ -386,12 +400,25 @@ function pageSettings() {
   }).join('');
   const peopleRows = activePeople().map((p) => '<div class="settings-month"><b>' + esc(p.name) + '</b><div class="row-act"><button class="plaque" data-rename-person="' + esc(p.key) + '" type="button">Rename</button><button class="plaque warn" data-delete-person="' + esc(p.key) + '" type="button">Delete person</button></div></div>').join('') || '<p class="help">No people yet.</p>';
   const peopleSection = '<section class="counter settings-people"><h2>Manage people</h2><button class="plaque" data-act="person" type="button">Add person</button><div class="settings-month-list">' + peopleRows + '</div></section>';
-  return '<div class="settings-grid"><section class="counter settings-account"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Account</div><h2>Change master password</h2><p class="help" style="margin:0 0 18px">Your password is stored as a one-way hash. You will stay signed in on this device after changing it.</p>' +
+  const look = window.theme || { style: 'classic', mode: 'light', color: 'original' };
+  const pick = (id, label, value, options) => '<label class="f">' + label + '<select id="' + id + '">' + options.map(([v, text]) => '<option value="' + v + '"' + (v === value ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
+  const lookSection = '<section class="counter settings-look"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Appearance</div><h2>Theme</h2><div class="two-f">' + pick('uiStyle', 'Design', look.style, [['classic', 'Classic'], ['ios', 'iOS']]) + pick('uiMode', 'Light or dark', look.mode, [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']]) + pick('uiColor', 'Colors', look.color, [['original', 'Original'], ['pink', 'Pink'], ['neon', 'Neon']]) + '</div><p class="help" style="margin:12px 0 0">Saved on this device only.</p></section>';
+  const account = '<section class="counter settings-account"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Account</div><h2>Change master password</h2><p class="help" style="margin:0 0 18px">Your password is stored as a one-way hash. You will stay signed in on this device after changing it.</p>' +
     '<form id="fpassword" autocomplete="on">' + passwordField('currentPassword', 'Current password', 'current-password') + passwordField('newPassword', 'New password', 'new-password', true) + passwordField('confirmPassword', 'Confirm new password', 'new-password', true) +
-    '<div class="err" id="passwordErr" role="alert"></div><div class="row-act" style="margin-top:16px"><button class="counter-btn" type="submit">Update password</button></div></form></section>' +
-    '<section class="counter settings-storage"><div class="row-act" style="justify-content:space-between"><div><div class="sign" style="color:var(--bronze);margin-bottom:8px">Storage</div><h2 style="margin:0">Database usage</h2></div><button class="plaque" data-storage-refresh type="button">Refresh</button></div>' + storage + '</section>' +
-    peopleSection + '<section class="counter settings-cards"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Cards</div><h2>Manage bank cards</h2><p class="help">Hide a card to keep its records and restore it later. Delete is available only for empty cards.</p><div class="settings-month-list">' + cardRows + '</div></section>' +
-    '<section class="counter settings-months"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Data maintenance</div><h2>Delete a month</h2><p class="help">Deleting a month permanently removes its transactions and removes that month from saved daily recovery copies. Download a backup first if you may need it later. Months containing installment payments must have their linked plan deleted first.</p><label class="f settings-year-filter">Show months from<select id="settingsYear"><option value="all"' + (selectedYear === 'all' ? ' selected' : '') + '>All years</option>' + settingsYears.map((year) => '<option value="' + year + '"' + (selectedYear === year ? ' selected' : '') + '>' + year + (year === curYM.slice(0, 4) ? ' (current year)' : '') + '</option>').join('') + '</select></label><div class="settings-month-list">' + months + '</div></section></div>';
+    '<div class="err" id="passwordErr" role="alert"></div><div class="row-act" style="margin-top:16px"><button class="counter-btn" type="submit">Update password</button></div></form></section>';
+  const storageSection = '<section class="counter settings-storage"><div class="row-act" style="justify-content:space-between"><div><div class="sign" style="color:var(--bronze);margin-bottom:8px">Storage</div><h2 style="margin:0">Database usage</h2></div><button class="plaque" data-storage-refresh type="button">Refresh</button></div>' + storage + '</section>';
+  const cardsSection = '<section class="counter settings-cards"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Cards</div><h2>Manage bank cards</h2><p class="help">Hide a card to keep its records and restore it later. Delete is available only for empty cards.</p><div class="settings-month-list">' + cardRows + '</div></section>';
+  const monthsSection = '<section class="counter settings-months"><div class="sign" style="color:var(--bronze);margin-bottom:8px">Data maintenance</div><h2>Delete a month</h2><p class="help">Deleting a month permanently removes its transactions and removes that month from saved daily recovery copies. Download a backup first if you may need it later. Months containing installment payments must have their linked plan deleted first.</p><label class="f settings-year-filter">Show months from<select id="settingsYear"><option value="all"' + (selectedYear === 'all' ? ' selected' : '') + '>All years</option>' + settingsYears.map((year) => '<option value="' + year + '"' + (selectedYear === year ? ' selected' : '') + '>' + year + (year === curYM.slice(0, 4) ? ' (current year)' : '') + '</option>').join('') + '</select></label><div class="settings-month-list">' + months + '</div></section>';
+
+  const views = { look: lookSection, password: account, cards: cardsSection, people: peopleSection, storage: storageSection, months: monthsSection };
+  if (views[ui.setting]) return '<div class="settings-detail">' + views[ui.setting] + '</div>';
+  const row = (key, value) => '<button class="set-row" data-setting="' + key + '" type="button"><span class="set-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + SETTINGS[key][1] + '"/></svg></span><span class="set-label">' + SETTINGS[key][0] + '</span><span class="set-value">' + esc(value) + '</span><span class="set-chev" aria-hidden="true">›</span></button>';
+  const group = (title, rows) => (title ? '<h2 class="set-title">' + title + '</h2>' : '') + '<div class="set-group">' + rows + '</div>';
+  const names = { classic: 'Classic', ios: 'iOS', light: 'Light', dark: 'Dark', auto: 'Match device' };
+  return '<div class="settings-list">' +
+    group('', row('look', names[look.style] + ' · ' + names[look.mode]) + row('password', '')) +
+    group('Tracker', row('cards', String(activeCards().length)) + row('people', String(activePeople().length))) +
+    group('Data', row('storage', u && !u.error ? formatBytes(used) : '') + row('months', String(cardMonths.length))) + '</div>';
 }
 
 function formatBytes(bytes) {
@@ -444,18 +471,19 @@ function bannerHTML() {
 function render() {
   if (!S) return;
   const cur = ui.page === 'statements' ? 'month' : ui.page;
-  document.querySelectorAll('.dl').forEach((b) => { if (b.dataset.go === cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  document.querySelectorAll('.dl,.tab').forEach((b) => { if (b.dataset.go === cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   const picker = $('#cardSelect');
   if (picker) picker.innerHTML = activeCards().map((c) => '<option value="' + esc(c.id) + '"' + (c.id === ui.cardId ? ' selected' : '') + '>' + esc(c.name) + (c.bank ? ' · ' + esc(c.bank) : '') + '</option>').join('');
+  if (picker) picker.title = activeCard().name + (activeCard().bank ? ' · ' + activeCard().bank : '');
   const app = $('#app'); app.className = 'wrap' + (ui.anim ? ' anim' : ''); ui.anim = false;
-  const back = '<div class="page-top">' + (ui.page === 'dashboard' ? '' : '<button class="btn2" data-back type="button">← Back</button>') + '<div><div class="sign">' + esc(activeCard().bank || 'Credit card') + '</div><h1>' + esc(activeCard().name) + '</h1><span class="help sync-status" data-sync-status role="status">' + esc(syncStatus()) + '</span></div>' + (ui.page === 'settings' ? '<button class="btn2 settings-refresh" data-refresh-site="1" type="button">Refresh</button>' : '') + '</div>';
+  const back = '<div class="page-top">' + (ui.page === 'dashboard' ? '' : '<button class="btn2 back" data-back type="button" aria-label="Back"><span class="arrow" aria-hidden="true">← </span><svg class="chev" viewBox="0 0 12 20" width="12" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2L2 10l8 8"/></svg>' + (ui.page === 'settings' && ui.setting ? '<span class="to">Settings</span><span class="plain">Back</span>' : 'Back') + '</button>') + '<div><div class="sign">' + esc(ui.page === 'settings' ? activeCard().name : activeCard().bank || 'Credit card') + '</div><h1>' + esc(ui.page === 'settings' ? SETTINGS[ui.setting]?.[0] || 'Settings' : activeCard().name) + '</h1><span class="help sync-status" data-sync-status role="status">' + esc(syncStatus()) + '</span></div>' + (ui.page === 'settings' ? '<button class="btn2 settings-refresh" data-refresh-site="1" type="button">Refresh</button>' : '') + '</div>';
   app.innerHTML = '<div id="syncBanner">' + bannerHTML() + '</div>' + back + (ui.page === 'month' ? pageMonth() : ui.page === 'people' ? pagePeople() : ui.page === 'statements' ? pageStatements() : ui.page === 'plans' ? pagePlans() : ui.page === 'settings' ? pageSettings() : pageDashboard());
   $('#dept').classList.toggle('open', ui.menu); $('#menuBtn').setAttribute('aria-expanded', ui.menu);
   $('#menuBackdrop').hidden = !ui.menu;
   if ($('#soaBody')) renderSOA();
   if (ui.page === 'settings' && !ui.storage && !ui.storageLoading) refreshStorage();
 }
-function go(p) { if (ui.page !== p) ui.previous = ui.page; ui.anim = true; ui.page = p; ui.sure = null; ui.menu = false; render(); window.scrollTo(0, 0); }
+function go(p) { if (ui.page !== p) ui.previous = ui.page; ui.anim = true; ui.page = p; ui.setting = null; ui.sure = null; ui.menu = false; render(); window.scrollTo(0, 0); }
 
 /* ---------- modals ---------- */
 function openModal(title, body, cls) {
@@ -463,6 +491,22 @@ function openModal(title, body, cls) {
   const f = $('#modal input:not([type=hidden]):not([type=checkbox]),#modal select'); if (f) f.focus();
 }
 function closeModal() { $('#modal').innerHTML = ''; ui.soa = null; ui.pendingPayment = null; }
+
+/* "Who pays", shared by Add charge and New installment */
+function payersHTML(rows, help) {
+  return '<div><div style="font-weight:600;margin-bottom:6px">Who pays</div><div id="rows">' + rows.map((r) => prow(r.p, r.a, rows.length > 1)).join('') + '</div><div class="row-act"><button class="btn2" data-addrow="1" type="button">Add payer</button><button class="btn2" data-equal="1" type="button">Split equally</button></div><div class="help" id="assigned" style="margin-top:8px" aria-live="polite"></div><div class="help">' + help + '</div></div>';
+}
+/* Returns {shares: [{p, a}]} for the filled rows, or {error}. */
+function readShares(tot) {
+  const rows = readRows().filter((r) => r.p || r.a !== '');
+  if (!rows.length || rows.some((r) => !r.p)) return { error: 'Choose a person for every row.' };
+  const seen = {}; for (const r of rows) { const k = r.p.toLowerCase(); if (seen[k]) return { error: r.p + ' is listed twice. Combine their shares into one row.' }; seen[k] = 1; }
+  if (rows.length === 1) return { shares: [{ p: rows[0].p, a: tot }] };
+  let sum = 0; const shares = rows.map((r) => { const a = r2(parseFloat(r.a) || 0); sum += Math.round(a * 100); return { p: r.p, a }; });
+  if (sum !== Math.round(tot * 100)) return { error: 'The shares add up to ' + money(sum / 100) + ' but the total is ' + money(tot) + '. Press Split equally or fix the amounts.' };
+  if (shares.some((s) => !(s.a > 0))) return { error: 'Every share must be more than zero.' };
+  return { shares };
+}
 
 /* a payer row: a real dropdown of people, plus "New person" */
 function personOptions(sel) {
@@ -482,6 +526,7 @@ function readRows() {
 function writeRows(rows) { $('#rows').innerHTML = rows.map((r) => prow(r.p, r.a, rows.length > 1)).join(''); updateAssigned(); }
 function updateAssigned() {
   const el = $('#assigned'); if (!el) return;
+  updatePlanPrev();
   const tot = parseFloat($('#mt2').value) || 0; let sum = 0;
   readRows().forEach((r) => { sum += Math.round((parseFloat(r.a) || 0) * 100); });
   const diff = Math.round(tot * 100) - sum;
@@ -496,12 +541,9 @@ function openCharge(itemId, person) {
     '<div class="two-f"><label class="f">Month<select id="mm2"' + (f ? ' disabled' : '') + '>' + ms.map((m) => '<option value="' + m.ym + '"' + (m.ym === ym ? ' selected' : '') + '>' + esc(ymLabel(m.ym)) + '</option>').join('') + '</select></label>' +
     '<label class="f">Total bill (₱)<input id="mt2" type="number" step="0.01" min="0.01" required inputmode="decimal" value="' + (f ? f.it.a : '') + '"></label></div>' +
     '<label class="f">Product or place<input id="mp2" required autocomplete="off" value="' + esc(f ? f.it.d : '') + '" placeholder="Example: Dinner at Rustica"><span class="help">What was bought.</span></label>' +
-    '<div><div style="font-weight:600;margin-bottom:6px">Who pays</div><div id="rows">' + rows.map((r) => prow(r.p, r.a, rows.length > 1)).join('') + '</div><div class="row-act"><button class="btn2" data-addrow="1" type="button">Add payer</button><button class="btn2" data-equal="1" type="button">Split equally</button></div><div class="help" id="assigned" style="margin-top:8px" aria-live="polite"></div><div class="help">One payer pays the whole bill. For a shared bill, add each person and press Split equally, or type each share.</div></div>' +
+    payersHTML(rows, 'One payer pays the whole bill. For a shared bill, add each person and press Split equally, or type each share.') +
     '<div class="err" id="err" role="alert"></div><div class="row-act"><button class="counter-btn" type="submit">' + (f ? 'Save bill' : 'Add to card') + '</button><button class="btn2" data-closem="1" type="button">Cancel</button></div></form>');
   updateAssigned();
-}
-function planPayerRow() {
-  return '<div class="prow" style="grid-template-columns:minmax(0,1fr) 32px"><select class="pn" aria-label="Installment payer">' + personOptions('') + '</select><button class="xb" data-remove-plan-payer="1" type="button" aria-label="Remove payer">✕</button><input class="pnew" hidden placeholder="New person name" aria-label="New person name" autocomplete="off"></div>';
 }
 function openRenamePerson(key) {
   const p = activePeople().find((p) => p.key === key); if (!p) return;
@@ -510,18 +552,19 @@ function openRenamePerson(key) {
 function openPlan() {
   const ym = addM(curYM, 1);
   openModal('New installment', '<form id="fplan"><label class="f">Product<input id="pp" required autocomplete="off" placeholder="Example: Washing machine"></label>' +
-    '<div><div style="font-weight:600;margin-bottom:6px">Who pays</div><div id="planPayers">' + planPayerRow() + '</div><button class="btn2" data-add-plan-payer="1" type="button">Add payer</button></div>' +
-    '<p class="help">Each month is split equally between the selected payers.</p>' +
-    '<div class="two-f"><label class="f">Total price (₱)<input id="ptot" type="number" step="0.01" min="0.01" required inputmode="decimal"></label><label class="f">Number of months<input id="pn" type="number" min="2" max="60" step="1" value="12" required></label>' +
+    '<div class="two-f"><label class="f">Total price (₱)<input id="mt2" type="number" step="0.01" min="0.01" required inputmode="decimal"></label><label class="f">Number of months<input id="pn" type="number" min="2" max="60" step="1" value="12" required></label>' +
     '<label class="f">First payment month<input id="pst" type="month" value="' + ym + '" required></label><label class="f">Due day<input id="pday" type="number" min="1" max="28" value="5" required><span class="help">Day of the month, 1 to 28.</span></label></div>' +
+    payersHTML([{ p: '', a: '' }], 'One payer pays the whole price. For a shared plan, add each person and press Split equally, or type each share of the total price.') +
     '<div class="prev" id="prev" aria-live="polite">Fill in the price and months to see the plan.</div><div class="err" id="err" role="alert"></div><div class="row-act"><button class="counter-btn" type="submit">Create plan</button><button class="btn2" data-closem="1" type="button">Cancel</button></div></form>');
 }
 function updatePlanPrev() {
   const el = $('#prev'); if (!el) return;
-  const t = parseFloat($('#ptot').value), n = parseInt($('#pn').value, 10), st = $('#pst').value;
+  const t = parseFloat($('#mt2').value), n = parseInt($('#pn').value, 10), st = $('#pst').value;
   if (!(t > 0) || !(n >= 2) || !st) { el.textContent = 'Fill in the price and months to see the plan.'; return; }
   const a = planAmounts(t, n), end = addM(st, n - 1);
   el.innerHTML = '<b>' + money(a.each) + '</b> a month for ' + n + ' months' + (a.last !== a.each ? ', with a last payment of <b>' + money(a.last) + '</b> so the total is exact' : '') + '.<br>From ' + esc(ymLabel(st)) + ' to ' + esc(ymLabel(end)) + '. Total ' + money(r2(t)) + '.';
+  const each = readRows().filter((r) => r.p && parseFloat(r.a) > 0);
+  if (each.length > 1) el.innerHTML += '<br>' + each.map((r) => esc(r.p) + ': <b>' + money(planAmounts(parseFloat(r.a), n).each) + '</b> a month').join('<br>');
 }
 function openMonth(ym) {
   openModal('New month', '<form id="fmonth"><label class="f">Bill due date<input id="mdue" type="date" required value="' + (ym ? ym + '-01' : '') + '"><span class="help">The month is taken from this date.</span></label><div class="row-act"><button class="counter-btn" type="submit">Create month</button><button class="btn2" data-closem="1" type="button">Cancel</button></div></form>');
@@ -605,13 +648,9 @@ function renderSOA() {
   const x = soaStatement(); if (!x) { closeModal(); return; }
   const mons = [...new Set(x.P.lines.map((l) => l.m.ym))].sort().reverse();
   body.innerHTML = '<div class="soa"><label class="f" style="margin-bottom:14px">Show<select id="soaym"><option value="">All unpaid charges</option>' + mons.map((m) => '<option value="' + m + '"' + (ui.soa.ym === m ? ' selected' : '') + '>' + esc(ymLabel(m)) + ' bill</option>').join('') + '</select></label>' + receiptHTML(x.st) + '</div>' +
-    '<div class="row-act soa-act"><button class="btn2" data-soacopy="1" type="button">Copy as text</button><button class="btn2" data-soaimage="1" type="button">Download image</button>' + (x.st.owe > 0.005 ? '<button class="plaque" data-soapaid="1" type="button">Mark all paid</button>' : '') + '<button class="btn2" data-closem="1" type="button">Close</button></div>';
+    '<div class="row-act soa-act"><button class="counter-btn" data-soashare="1" type="button">Share</button>' + (isApple() ? '' : '<button class="btn2" data-soaimage="1" type="button">Download image</button>') + (x.st.owe > 0.005 ? '<button class="plaque" data-soapaid="1" type="button">Mark all paid</button>' : '') + '<button class="btn2" data-closem="1" type="button">Close</button></div>';
 }
 function toast(t) { const d = document.createElement('div'); d.className = 'toast'; d.setAttribute('role', 'status'); d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 1800); }
-function copyText(t) {
-  const fallback = () => { const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { /* ignore */ } ta.remove(); toast(ok ? 'Copied' : 'Copy did not work'); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast('Copied'), fallback); else fallback();
-}
 function confirmPayment(lines, paid, description) {
   const rows = (lines || []).filter((l) => l && l.s);
   if (!rows.length) return;
@@ -632,55 +671,108 @@ function applyPayment(lines, paid) {
   return advanced;
 }
 
-function canvasText(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = String(text || '').split(/\s+/); let line = '';
-  for (const word of words) {
+function wrapText(ctx, text, maxWidth) {
+  const lines = []; let line = '';
+  for (const word of String(text || '').split(/\s+/)) {
     const next = line ? line + ' ' + word : word;
-    if (ctx.measureText(next).width > maxWidth && line) { ctx.fillText(line, x, y); line = word; y += lineHeight; }
+    if (ctx.measureText(next).width > maxWidth && line) { lines.push(line); line = word; }
     else line = next;
   }
-  if (line) { ctx.fillText(line, x, y); y += lineHeight; }
-  return y;
+  if (line) lines.push(line);
+  return lines;
 }
 
+/* The shared picture is always light, so it stays readable wherever it is sent. */
+function soaCanvas(st) {
+  const single = !!st.ym, ios = document.documentElement?.dataset.style === 'ios';
+  const c = ios ? { bg: '#f2f2f7', card: '#ffffff', ink: '#000000', accent: '#0066d6', label: '#a84b00', line: '#d1d1d6', muted: '#3a3a3c' }
+    : { bg: '#f6f4ec', card: '#fbfaf3', ink: '#2b2a24', accent: '#556b2f', label: '#8a6d3b', line: '#e3e0d2', muted: '#3c4429' };
+  const tint = { pink: ['#c2185b', '#8e3a9d'], neon: ['#5b21ff', '#c400a8'] }[document.documentElement?.dataset.color];
+  if (tint) [c.accent, c.label] = tint;
+  const family = ios ? '-apple-system, BlinkMacSystemFont, Inter, Arial' : 'Arial';
+  const count = st.groups.reduce((n, g) => n + g.rows.length, 0);
+  const cols = count <= 12 ? 1 : count <= 30 ? 2 : count <= 60 ? 3 : 4;
+  const colW = 640, gap = 48, pad = 72, width = pad * 2 + cols * colW + (cols - 1) * gap;
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+  const font = (weight, size) => { ctx.font = weight + ' ' + size + 'px ' + family; };
+
+  const rows = st.groups.flatMap((g) => g.rows.map((l) => {
+    font(600, 23); const title = wrapText(ctx, l.it.d, colW - 170);
+    let detail = l.it.shares.length > 1 ? 'Your share of the ' + money(l.it.a) + ' bill' : '';
+    if (l.s.n) detail += (detail ? ' · ' : '') + l.s.n;
+    if (sPaid(l.s)) detail += (detail ? ' · ' : '') + 'Paid';
+    font(400, 18); const notes = detail ? wrapText(ctx, detail, colW) : [];
+    return { g, l, title, notes, h: title.length * 29 + notes.length * 23 + 24 };
+  }));
+  const col = L.columnize(rows.map((r) => r.h), cols);
+  const tops = Array(cols).fill(0), shown = Array(cols).fill(null);
+  rows.forEach((r, i) => {
+    const x = col[i];
+    r.head = !single && shown[x] !== r.g; shown[x] = r.g;
+    r.x = pad + x * (colW + gap); r.y = tops[x]; tops[x] += r.h + (r.head ? 38 : 0);
+  });
+  const listTop = 270, listH = Math.max(40, ...tops), height = listTop + listH + 260;
+
+  // ponytail: scaled down past ~16M pixels, the iPhone canvas limit; split into pages if statements ever get that long.
+  const scale = Math.min(1, Math.sqrt(16e6 / (width * height)));
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale); ctx.scale(scale, scale);
+  const text = (t, x, y, color, weight, size, align) => { font(weight, size); ctx.fillStyle = color; ctx.textAlign = align || 'left'; ctx.fillText(t, x, y); };
+  const rule = (x, y, w, color, thick) => { ctx.fillStyle = color; ctx.fillRect(x, y, w, thick); };
+  const inner = width - pad * 2;
+  ctx.fillStyle = c.bg; ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = c.card; ctx.fillRect(32, 32, width - 64, height - 64);
+
+  text(single ? 'MONTHLY STATEMENT' : 'STATEMENT OF ACCOUNT', pad, 100, c.label, 700, 22);
+  text(st.name, pad, 158, c.ink, 700, 42);
+  text(single ? ymLabel(st.ym) + ' bill · due ' + fdue(getM(cardData(), st.ym).due) : 'All unpaid charges', pad, 198, c.muted, 400, 22);
+  rule(pad, 226, inner, c.accent, 4);
+  if (!rows.length) text('Nothing unpaid', pad, listTop + 10, c.muted, 400, 23);
+  rows.forEach((r) => {
+    let y = listTop + r.y;
+    if (r.head) { text(ymLabel(r.g.m.ym) + ' · due ' + fdue(r.g.m.due), r.x, y, c.label, 700, 19); y += 38; }
+    text(money(r.l.s.a), r.x + colW, y, c.ink, 600, 22, 'right');
+    r.title.forEach((t) => { text(t, r.x, y, c.ink, 600, 23); y += 29; });
+    r.notes.forEach((t) => { text(t, r.x, y - 4, c.muted, 400, 18); y += 23; });
+    rule(r.x, y - 10, colW, c.line, 1);
+  });
+
+  let y = listTop + listH + 10;
+  rule(pad, y, inner, c.accent, 3); y += 44;
+  [['Total charges', st.total], ['Paid so far', st.paid], ['Balance due', st.owe]].forEach(([label, value], i) => {
+    const big = i === 2;
+    text(label, pad, y, big ? c.accent : c.ink, big ? 700 : 400, big ? 30 : 22);
+    text(money(value), width - pad, y, big ? c.accent : c.ink, big ? 700 : 400, big ? 30 : 22, 'right');
+    y += big ? 52 : 38;
+  });
+  const due = single ? ' by ' + fdue(getM(cardData(), st.ym).due) : '';
+  text(st.owe > 0.005 ? 'Please send ' + money(st.owe) + due + '. Thank you!' : 'Paid in full. Nothing more to pay.', pad, y, c.muted, 400, 20);
+  return canvas;
+}
+
+/* Built synchronously: iPhone only opens the share sheet straight from the tap. */
+function soaFile(st) {
+  const bin = atob(soaCanvas(st).toDataURL('image/png').split(',')[1]);
+  const name = 'soa-' + st.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + (st.ym ? '-' + st.ym : '') + '.png';
+  return new File([Uint8Array.from(bin, (ch) => ch.charCodeAt(0))], name, { type: 'image/png' });
+}
+function saveFile(file) {
+  const link = document.createElement('a'); link.download = file.name; link.href = URL.createObjectURL(file);
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+/* iPhone and iPad often ignore downloads, so they get the share sheet (which has Save Image) instead. */
+const isApple = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 function downloadSOAImage() {
   const x = soaStatement(); if (!x) return;
-  const st = x.st, single = !!st.ym, width = 1100, pad = 72, contentWidth = width - pad * 2;
-  const itemCount = st.groups.reduce((n, g) => n + g.rows.length, 0);
-  const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = Math.max(720, 560 + itemCount * 170 + st.groups.length * (single ? 0 : 42));
-  const ctx = canvas.getContext('2d'); if (!ctx) { toast('Image could not be created'); return; }
-  const colors = { bg: '#f6f4ec', card: '#fbfaf3', ink: '#2b2a24', olive: '#556b2f', bronze: '#8a6d3b', stone: '#e3e0d2', muted: '#3c4429' };
-  ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, width, canvas.height);
-  const roundRect = (x0, y0, w, h, r) => { ctx.beginPath(); ctx.roundRect(x0, y0, w, h, r); };
-  roundRect(36, 36, width - 72, canvas.height - 72, 12); ctx.fillStyle = colors.card; ctx.fill(); ctx.strokeStyle = colors.stone; ctx.lineWidth = 2; ctx.stroke();
-  let y = 112;
-  ctx.fillStyle = colors.bronze; ctx.font = '600 22px Arial'; ctx.fillText(single ? 'MONTHLY STATEMENT' : 'STATEMENT OF ACCOUNT', pad, y);
-  y += 58; ctx.fillStyle = colors.ink; ctx.font = '700 42px Arial'; ctx.fillText(st.name, pad, y);
-  y += 38; ctx.fillStyle = colors.muted; ctx.font = '22px Arial';
-  const subtitle = single ? ymLabel(st.ym) + ' bill · due ' + fdue(getM(cardData(), st.ym).due) : 'All unpaid charges';
-  ctx.fillText(subtitle, pad, y);
-  y += 34; ctx.strokeStyle = colors.olive; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(width - pad, y); ctx.stroke(); y += 36;
-  st.groups.forEach((g) => {
-    if (!single) { ctx.fillStyle = colors.bronze; ctx.font = '700 19px Arial'; ctx.fillText(ymLabel(g.m.ym) + ' · due ' + fdue(g.m.due), pad, y); y += 34; }
-    g.rows.forEach((l) => {
-      ctx.fillStyle = colors.ink; ctx.font = '600 23px Arial';
-      y = canvasText(ctx, l.it.d, pad, y, contentWidth - 210, 29);
-      const amountY = y - 29; ctx.textAlign = 'right'; ctx.font = '600 22px Arial'; ctx.fillText(money(l.s.a), width - pad, amountY); ctx.textAlign = 'left';
-      ctx.fillStyle = colors.muted; ctx.font = '17px Arial';
-      let detail = l.it.shares.length > 1 ? 'Your share of the ' + money(l.it.a) + ' bill' : '';
-      if (l.s.n) detail += (detail ? ' · ' : '') + l.s.n;
-      if (sPaid(l.s)) detail += (detail ? ' · ' : '') + 'Paid';
-      if (detail) y = canvasText(ctx, detail, pad, y, contentWidth - 24, 22);
-      y += 14; ctx.strokeStyle = colors.stone; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(width - pad, y); ctx.stroke(); y += 28;
-    });
-  });
-  y += 10; ctx.strokeStyle = colors.olive; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(width - pad, y); ctx.stroke(); y += 42;
-  const totalRows = [['Total charges', money(st.total)], ['Paid so far', money(st.paid)], ['Balance due', money(st.owe)]];
-  totalRows.forEach((r, i) => { ctx.fillStyle = i === 2 ? colors.olive : colors.ink; ctx.font = (i === 2 ? '700 27px Arial' : '22px Arial'); ctx.fillText(r[0], pad, y); ctx.textAlign = 'right'; ctx.fillText(r[1], width - pad, y); ctx.textAlign = 'left'; y += 40; });
-  if (st.owe <= 0.005) { y += 8; ctx.fillStyle = colors.olive; ctx.font = '700 22px Arial'; ctx.fillText('PAID IN FULL', pad, y); y += 38; ctx.fillStyle = colors.muted; ctx.font = '18px Arial'; ctx.fillText('Thank you. Nothing more to pay.', pad, y); }
+  try { saveFile(soaFile(x.st)); } catch { toast('Image could not be downloaded'); }
+}
+async function shareSOA(st) {
+  if (!st) return;
   try {
-    const link = document.createElement('a'); link.download = 'soa-' + st.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + (single ? '-' + st.ym : '') + '.png'; link.href = canvas.toDataURL('image/png'); link.click();
-  } catch (e) { toast('Image could not be downloaded'); }
+    const file = soaFile(st);
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else if (isApple()) openModal('Save statement', '<div class="soa"><p class="help">Touch and hold the picture, then choose Save to Photos or Share.</p><img alt="Statement" style="width:100%" src="' + soaCanvas(st).toDataURL('image/png') + '"></div>', 'wide');
+    else { saveFile(file); toast('Sharing is not available here, so the image was downloaded'); }
+  } catch (e) { if (e.name !== 'AbortError') toast('Could not share the statement'); }
 }
 
 let refreshingSite = false;
@@ -692,7 +784,7 @@ async function refreshSite(button) {
     for (let attempt = 0; saving && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 250));
     if (dirty && !saving && !conflict) await flush();
     if (dirty || saving || conflict) { toast('Please save your changes or resolve the save error before refreshing.'); return; }
-    const results = await Promise.all(['/app.js', '/logic.js', '/sync.js', '/styles.css'].map((url) => fetch(url, { cache: 'reload', credentials: 'same-origin' })));
+    const results = await Promise.all(['/theme.js', '/app.js', '/logic.js', '/sync.js', '/styles.css'].map((url) => fetch(url, { cache: 'reload', credentials: 'same-origin' })));
     if (results.some((response) => !response.ok)) throw new Error('Could not refresh files');
     try { sessionStorage.setItem('cc-refresh-settings', '1'); } catch {}
     const url = new URL(location.href); url.searchParams.set('refresh', String(Date.now())); location.replace(url.href);
@@ -707,7 +799,7 @@ async function refreshSite(button) {
 document.addEventListener('click', (e) => {
   if (e.target.classList && e.target.classList.contains('scrim')) { closeModal(); return; }
   if (e.target.id === 'menuBtn') { ui.menu = !ui.menu; render(); return; }
-  const t = e.target.closest('[data-review-sync],[data-resolve-sync],[data-refresh-site],[data-show-password],[data-add-plan-payer],[data-remove-plan-payer],[data-rename-person],[data-confirm-person-delete],[data-menu-close],[data-go],[data-back],[data-month],[data-person],[data-act],[data-statements],[data-newym],[data-allpaid],[data-del],[data-split],[data-charge-for],[data-closem],[data-addrow],[data-rmrow],[data-equal],[data-copy],[data-delplan],[data-soa],[data-soacopy],[data-soaimage],[data-soapaid],[data-reload],[data-toggle-person],[data-toggle-plan],[data-storage-refresh],[data-delete-month],[data-confirm-month],[data-delete-person],[data-hide-card],[data-confirm-hide-card],[data-delete-card],[data-confirm-delete-card],[data-restore-card],[data-rename-card],[data-tog],[data-plantog],[data-confirm-payment]');
+  const t = e.target.closest('[data-review-sync],[data-resolve-sync],[data-refresh-site],[data-show-password],[data-rename-person],[data-confirm-person-delete],[data-menu-close],[data-go],[data-back],[data-month],[data-person],[data-act],[data-statements],[data-newym],[data-allpaid],[data-del],[data-split],[data-charge-for],[data-closem],[data-addrow],[data-rmrow],[data-equal],[data-share],[data-setting],[data-allperson],[data-delplan],[data-soa],[data-soashare],[data-soaimage],[data-soapaid],[data-reload],[data-toggle-person],[data-toggle-plan],[data-storage-refresh],[data-delete-month],[data-confirm-month],[data-delete-person],[data-hide-card],[data-confirm-hide-card],[data-delete-card],[data-confirm-delete-card],[data-restore-card],[data-rename-card],[data-tog],[data-plantog],[data-confirm-payment]');
   if (!t) return; const d = t.dataset;
   if (d.reviewSync) { reviewSyncConflict(); return; }
   if (d.resolveSync) { resolveSyncConflict(d.resolveSync); return; }
@@ -745,9 +837,9 @@ document.addEventListener('click', (e) => {
   if (d.confirmPayment !== undefined) { const pending = ui.pendingPayment; if (!pending) { closeModal(); return; } closeModal(); const advanced = applyPayment(pending.lines, pending.paid); if (!advanced) toast(pending.paid ? 'Payment marked as paid' : 'Payment changed to unpaid'); return; }
   if (d.closem) { closeModal(); return; }
   if (d.go) { go(d.go); return; }
+  if (d.setting) { ui.setting = d.setting; render(); window.scrollTo(0, 0); return; }
+  if (d.back !== undefined && ui.page === 'settings' && ui.setting) { ui.setting = null; render(); window.scrollTo(0, 0); return; }
   if (d.back !== undefined) { go(ui.previous === ui.page ? 'dashboard' : ui.previous); return; }
-  if (d.addPlanPayer) { $('#planPayers').insertAdjacentHTML('beforeend', planPayerRow()); return; }
-  if (d.removePlanPayer) { const rows = $('#planPayers').children; if (rows.length > 1) t.closest('.prow').remove(); return; }
   if (d.renamePerson) { openRenamePerson(d.renamePerson); return; }
   if (d.deletePerson) {
     const p = activePeople().find((p) => p.key === d.deletePerson); if (!p) return;
@@ -771,9 +863,14 @@ document.addEventListener('click', (e) => {
   if (d.chargeFor) { openCharge(null, d.chargeFor); return; }
   if (d.split) { openCharge(d.split); return; }
   if (d.soa) { openSOA(d.soa); return; }
-  if (d.soacopy) { const x = soaStatement(); if (x) copyText(receiptText(x.st)); return; }
+  if (d.soashare) { shareSOA(soaStatement()?.st); return; }
   if (d.soaimage) { downloadSOAImage(); return; }
   if (d.soapaid) { const x = soaStatement(); if (x) confirmPayment(x.st.groups.flatMap((g) => g.rows.map((l) => ({ s: l.s, m: l.m }))), true, 'all listed charges'); return; }
+  if (d.allperson) {
+    const P = people().find((x) => x.key === d.allperson); if (!P) return;
+    const lines = personLines(P).filter((l) => !sPaid(l.s)), owe = lines.reduce((n, l) => n + l.s.a - paidOf(l.s), 0);
+    confirmPayment(lines.map((l) => ({ s: l.s, m: l.m })), true, lines.length + (lines.length === 1 ? ' charge' : ' charges') + ' for ' + P.name + ' (' + money(r2(owe)) + ', ' + (ui.pm === 'all' ? 'all months including upcoming' : ymLabel(ui.pm)) + ')'); return;
+  }
   if (d.allpaid) { const a = d.allpaid.split('|'), m = getM(S, a[0], ui.cardId); if (!m) return; const lines = []; m.items.forEach((it) => it.shares.forEach((s) => { if (s.p.trim().toLowerCase() === a[1]) lines.push({ s, m }); })); confirmPayment(lines, true, 'all ' + a[1] + ' charges for ' + ymLabel(a[0])); return; }
   if (d.del) { const p = d.del.split('|'); if (ui.sure === d.del) { const f = findItem(S, p[0]); f.it.shares.splice(+p[1], 1); if (!f.it.shares.length) f.m.items.splice(f.j, 1); else f.it.a = sumShares(f.it); ui.sure = null; save(); } else ui.sure = d.del; render(); return; }
   if (d.delplan) {
@@ -787,7 +884,11 @@ document.addEventListener('click', (e) => {
     if (!rs.length || !(tot > 0)) { $('#err').textContent = 'Enter the total bill and choose at least one person first.'; return; }
     $('#err').textContent = ''; writeRows(equalSplit(tot, rs.map((r) => r.p)).map((s) => ({ p: s.p, a: s.a }))); return;
   }
-  if (d.copy) { const st = monthStatements(cardData(), ui.ym).find((x) => x.key === d.copy); if (st) copyText(receiptText(st)); return; }
+  if (d.share) { shareSOA(monthStatements(cardData(), ui.ym).find((x) => x.key === d.share)); return; }
+});
+// close a card's ⋮ menu after choosing something or tapping elsewhere
+document.addEventListener('click', (e) => {
+  document.querySelectorAll('details.more[open]').forEach((m) => { if (!m.contains(e.target) || e.target.closest('button')) m.open = false; });
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && $('#modal').firstChild) { closeModal(); return; }
@@ -808,6 +909,9 @@ document.addEventListener('change', (e) => {
     save(); render(); return;
   }
   if (t.id === 'cardSelect') { ui.cardId = t.value; localStorage.setItem('cc-card-' + location.host, ui.cardId); ui.ym = ui.pm = defaultYM(cardData(), curYM); ui.settingsYear = null; ui.storage = null; render(); return; }
+  if (t.id === 'uiStyle') { window.theme.set('style', t.value); return; }
+  if (t.id === 'uiMode') { window.theme.set('mode', t.value); return; }
+  if (t.id === 'uiColor') { window.theme.set('color', t.value); return; }
   if (t.id === 'planOrder') { ui.planOrder = t.value; render(); return; }
   if (t.id === 'settingsYear') { ui.settingsYear = t.value; render(); return; }
   if (t.id === 'yy' || t.id === 'mm') { ui.ym = $('#yy').value + '-' + $('#mm').value; render(); return; }
@@ -825,7 +929,7 @@ document.addEventListener('input', (e) => {
   }
   if (t.id === 'q') { ui.q = t.value; const pos = t.selectionStart; render(); const q = $('#q'); q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) { /* ignore */ } return; }
   if (t.id === 'mt2' || t.classList.contains('pa') || t.classList.contains('pnew')) updateAssigned();
-  if (t.id === 'ptot' || t.id === 'pn' || t.id === 'pst') updatePlanPrev();
+  if (t.id === 'mt2' || t.id === 'pn' || t.id === 'pst') updatePlanPrev();
 });
 document.addEventListener('submit', (e) => {
   e.preventDefault(); const f = e.target, err = $('#err');
@@ -854,17 +958,10 @@ document.addEventListener('submit', (e) => {
     return;
   }
   if (f.id === 'fcharge') {
-    const tot = r2(parseFloat($('#mt2').value)), d = $('#mp2').value.trim(), rows = readRows().filter((r) => r.p || r.a !== ''), itemId = f.dataset.item;
+    const tot = r2(parseFloat($('#mt2').value)), d = $('#mp2').value.trim(), itemId = f.dataset.item;
     if (!d || !(tot > 0)) { err.textContent = 'Enter a product and a total bill.'; return; }
-    if (!rows.length || rows.some((r) => !r.p)) { err.textContent = 'Choose a person for every row.'; return; }
-    const seen = {}; for (const r of rows) { const k = r.p.toLowerCase(); if (seen[k]) { err.textContent = r.p + ' is listed twice. Combine their shares into one row.'; return; } seen[k] = 1; }
-    let shares;
-    if (rows.length === 1) shares = [{ p: rows[0].p, a: tot, pd: 0, n: '' }];
-    else {
-      let sum = 0; shares = rows.map((r) => { const a = r2(parseFloat(r.a) || 0); sum += Math.round(a * 100); return { p: r.p, a, pd: 0, n: '' }; });
-      if (Math.abs(sum - Math.round(tot * 100)) > 0) { err.textContent = 'The shares add up to ' + money(sum / 100) + ' but the bill is ' + money(tot) + '. Press Split equally or fix the amounts.'; return; }
-      if (shares.some((s) => !(s.a > 0))) { err.textContent = 'Every share must be more than zero.'; return; }
-    }
+    const read = readShares(tot); if (read.error) { err.textContent = read.error; return; }
+    const shares = read.shares.map((s) => ({ ...s, pd: 0, n: '' }));
     if (itemId) {
       const fi = findItem(S, itemId);
       shares.forEach((s) => { const old = fi.it.shares.find((o) => o.p.trim().toLowerCase() === s.p.toLowerCase()); if (old) { s.pd = Math.min(old.pd || 0, s.a); s.n = old.n || ''; } });
@@ -873,14 +970,16 @@ document.addEventListener('submit', (e) => {
     save(); closeModal(); render(); return;
   }
   if (f.id === 'fplan') {
-    const name = $('#pp').value.trim(), total = r2(parseFloat($('#ptot').value)), n = parseInt($('#pn').value, 10), st = $('#pst').value, day = parseInt($('#pday').value, 10);
-    const selected = [...document.querySelectorAll('#planPayers .prow')].map((row) => row.querySelector('.pn').value === '__new' ? row.querySelector('.pnew').value.trim() : row.querySelector('.pn').value);
-    if (selected.some((name) => !name)) { err.textContent = 'Choose a person in each payer dropdown.'; return; }
-    const payers = [...new Map(selected.map((name) => [personKey(name), name])).values()];
-    if (!name || !payers.length || !(total > 0) || !(n >= 2 && n <= 60) || !st || !(day >= 1 && day <= 28)) { err.textContent = 'Check every field. Choose who pays. Months must be from 2 to 60 and the due day from 1 to 28.'; return; }
+    const name = $('#pp').value.trim(), total = r2(parseFloat($('#mt2').value)), n = parseInt($('#pn').value, 10), st = $('#pst').value, day = parseInt($('#pday').value, 10);
+    if (!name || !(total > 0) || !(n >= 2 && n <= 60) || !st || !(day >= 1 && day <= 28)) { err.textContent = 'Check every field. Months must be from 2 to 60 and the due day from 1 to 28.'; return; }
+    const read = readShares(total); if (read.error) { err.textContent = read.error; return; }
+    if (read.shares.some((s) => Math.round(s.a * 100) < n)) { err.textContent = 'Each share must be at least ₱0.01 a month.'; return; }
+    const payers = read.shares.map((s) => s.p);
+    // An equal split keeps the month-by-month rounding used so far; only unequal shares are passed on.
+    const equal = equalSplit(total, payers).every((s, i) => Math.round(s.a * 100) === Math.round(read.shares[i].a * 100));
     S.inactivePeople = (S.inactivePeople || []).filter((key) => !payers.some((name) => personKey(name) === key));
     const plan = { id: 'p' + uid(), name, payers, total, months: n, start: st, day, skip: null, gen: true, cardId: ui.cardId };
-    S.plans.push(plan); generatePlan(S, plan); save(); closeModal(); ui.page = 'plans'; ui.anim = true; render(); toast('Installment plan created'); return;
+    S.plans.push(plan); generatePlan(S, plan, equal ? undefined : read.shares); save(); closeModal(); ui.page = 'plans'; ui.anim = true; render(); toast('Installment plan created'); return;
   }
   if (f.id === 'fmonth') { const due = $('#mdue').value; if (!due) return; const mo = ensureMonth(S, due.slice(0, 7), 1, ui.cardId); mo.due = due; ui.ym = mo.ym; save(); closeModal(); go('month'); return; }
   if (f.id === 'frenameperson') {

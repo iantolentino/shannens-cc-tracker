@@ -78,10 +78,10 @@ Neon also has a one-click Vercel integration (Vercel project → Storage → Neo
 
 - **Overview:** outstanding balance, available credit, your credit limit (type a new one any time), the highest month, a chart of every month (tap a bar to open that month), installment progress, who still owes, and a table of all months.
 - **Monthly card:** pick a year and a month. You get one merged card: each transaction, amount and person, then the total credit amount, paid, outstanding, credit limit and available credit.
-  - **Monthly statements** makes one receipt per person for that month, ready to screenshot. **Copy as text** copies the same receipt for a chat message.
+  - **Monthly statements** makes one receipt per person for that month, ready to screenshot. **Share** sends the receipt as a picture through the phone's share sheet. On iPhone and iPad, choose **Save Image** there; **Download image** is shown only on other devices.
 - **People cards:** one card per person (3 across on desktop and tablet, 1 on a phone). Edit the product, price and remark on the card, tick items as paid, add items, or press **Split** to share a bill. Each card has a **Statement (SOA)** button. It shows that person's receipt for the month you filtered, or all of their unpaid charges across every month.
-- **Installments:** every plan with its full payment schedule. Tick each payment as it is paid. **New installment** asks for the product, total price, number of months, first payment month, due day and who pays.
-- **Settings:** change the master password, check the live database-size bar, and remove a month after confirming. The password and month-management cards sit side by side when there is room and stack on phones and narrower screens. Deleting a month also removes that month from daily recovery snapshots, so download **Back up data** first if you may need a separate copy. Months containing installment payments stay protected until the linked plan is deleted.
+- **Installments:** every plan with its full payment schedule. Tick each payment as it is paid. **New installment** asks for the product, total price, number of months, first payment month, due day and who pays. Shares work as in **Add charge**: split equally or type each person's share of the total, and each share is divided over the months.
+- **Settings:** a list of screens (Appearance, Password, Bank cards, People, Database usage, Delete a month). pick the theme (Classic or iOS design; light, dark or match device; Original, Pink or Neon colors; saved per device), change the master password, check the live database-size bar, and remove a month after confirming. The password and month-management cards sit side by side when there is room and stack on phones and narrower screens. Deleting a month also removes that month from daily recovery snapshots, so download **Back up data** first if you may need a separate copy. Months containing installment payments stay protected until the linked plan is deleted.
 - **Split bills:** Add charge → enter the total → choose each person → **Split equally** (or type each share). The shares must add up to the bill.
 
 ### How the numbers are calculated
@@ -129,7 +129,8 @@ With `DATABASE_URL` empty, the dev server saves to a file in `.data/` instead of
 
 ```
 public/index.html    page shell
-public/styles.css    the Civic Trust design
+public/styles.css    the Classic and iOS designs, light and dark
+public/theme.js      theme preference
 public/app.js        screens and buttons
 public/logic.js      all money math (used by the app, the server and the tests)
 public/favicon.svg   tab icon

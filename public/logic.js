@@ -91,18 +91,30 @@ export function monthStatements(S, ym) {
     .sort((a, b) => b.owe - a.owe || a.name.localeCompare(b.name));
 }
 
+/** Which column each block goes in: keeps reading order and balances the column heights. */
+export function columnize(heights, cols) {
+  const share = heights.reduce((a, h) => a + h, 0) / cols;
+  let before = 0;
+  return heights.map((h) => { const col = Math.min(cols - 1, Math.floor((before + h / 2) / share)); before += h; return col; });
+}
+
 /* ---------- installments ---------- */
 export function planAmounts(total, n) {
   const c = cents(total), b = Math.floor(c / n);
   return { each: b / 100, last: (c - b * (n - 1)) / 100 };
 }
-/** Create the monthly installment charges. Months up to plan.skip are already inside earlier bills. */
-export function generatePlan(S, p) {
+/** Create the monthly installment charges. Months up to plan.skip are already inside earlier bills.
+ *  split ([{p, a}], each person's share of the whole price) is for unequal shares; without it each month is split equally.
+ *  It is not stored: the monthly items already carry every person's share. */
+export function generatePlan(S, p, split) {
   const n = p.months, a = planAmounts(p.total, n);
   for (let k = 0; k < n; k++) {
     const ym = addM(p.start, k); if (p.skip && ym <= p.skip) continue;
-    const amt = k === n - 1 ? a.last : a.each, m = ensureMonth(S, ym, p.day, p.cardId || 'card-default');
-    m.items.push({ id: uid(), d: p.name + ' · installment ' + (k + 1) + ' of ' + n, a: amt, shares: equalSplit(amt, p.payers), plan: { id: p.id, k } });
+    const shares = split
+      ? split.map((s) => { const x = planAmounts(s.a, n); return { p: s.p, a: k === n - 1 ? x.last : x.each, pd: 0, n: '' }; })
+      : equalSplit(k === n - 1 ? a.last : a.each, p.payers);
+    const amt = sumShares({ shares }), m = ensureMonth(S, ym, p.day, p.cardId || 'card-default');
+    m.items.push({ id: uid(), d: p.name + ' · installment ' + (k + 1) + ' of ' + n, a: amt, shares, plan: { id: p.id, k } });
   }
 }
 /** Every payment of a plan, in order, with its state. */
@@ -114,7 +126,7 @@ export function planSchedule(S, p) {
     S.months.forEach((m) => m.items.forEach((it) => { if (it.plan && it.plan.id === p.id && it.plan.k === k) item = it; }));
     const pre = !!(p.skip && ym <= p.skip);
     const paid = pre ? true : (item ? iPaid(item) >= item.a - 0.005 : false);
-    rows.push({ k, ym, due: ym + '-' + pad(Math.min(p.day || 1, 28)), amount, pre, item, paid, missing: !pre && !item });
+    rows.push({ k, ym, due: ym + '-' + pad(Math.min(p.day || 1, 28)), amount: item ? item.a : amount, pre, item, paid, missing: !pre && !item });
   }
   return rows;
 }
@@ -125,7 +137,7 @@ export function planInfo(S, p) {
     if (r.paid) done++;
     else { left += cents(r.item ? r.item.a - iPaid(r.item) : r.amount); if (!next) next = r; }
   });
-  return { rows, done, left: left / 100, next, each: a.each, last: a.last, end: addM(p.start, p.months - 1) };
+  return { rows, done, left: left / 100, next, each: rows.find((r) => r.item && r.k < p.months - 1)?.item.a ?? a.each, last: a.last, end: addM(p.start, p.months - 1) };
 }
 
 /* ---------- validation (used by the API before anything is saved) ---------- */

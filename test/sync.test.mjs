@@ -154,7 +154,7 @@ test('later edits to a disputed field require a new review instead of being over
 
 test('Settings separates Hide from Delete and includes Delete for hidden empty cards', () => {
   const data=fixture();data.cards.push({id:'empty',name:'Test',archived:true});
-  const a=client({version:1,data},async()=>{});const html=a.run('pageSettings()');
+  const a=client({version:1,data},async()=>{});const html=a.run("ui.setting='cards';pageSettings()");
   assert.match(html,/>Hide card</);assert.doesNotMatch(html,/>Remove card</);
   assert.match(html,/data-delete-card="empty" type="button">Delete card/);
   assert.match(html,/data-delete-card="card-default" type="button" disabled/);

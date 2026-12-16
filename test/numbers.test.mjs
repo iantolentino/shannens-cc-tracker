@@ -147,3 +147,23 @@ test('cards can have matching billing months while legacy data remains valid', (
   S.months.push({ ...a, items: [] });
   assert.equal(L.validateState(S).ok, false, 'same card cannot have a duplicate billing month');
 });
+
+test('statement columns keep reading order and use every column', async () => {
+  const { columnize } = await import('../public/logic.js');
+  assert.deepEqual(columnize([50, 50, 50, 50], 2), [0, 0, 1, 1]);
+  assert.deepEqual(columnize([50, 50], 1), [0, 0]);
+  const out = columnize(Array(40).fill(80), 3);
+  assert.deepEqual(out, [...out].sort());
+  assert.deepEqual([...new Set(out)], [0, 1, 2]);
+});
+
+test('an installment with unequal shares adds up per person and per month', async () => {
+  const L2 = await import('../public/logic.js');
+  const S = { v: 2, people: [], months: [], plans: [] };
+  const plan = { id: 'u', name: 'Loan', payers: ['A', 'B'], total: 10000, months: 3, start: '2026-11', day: 5, skip: null, gen: true };
+  S.plans.push(plan); L2.generatePlan(S, plan, [{ p: 'A', a: 7000 }, { p: 'B', a: 3000 }]);
+  assert.deepEqual(S.months.map((m) => m.items[0].shares.map((s) => s.a)), [[2333.33, 1000], [2333.33, 1000], [2333.34, 1000]]);
+  assert.deepEqual(S.months.map((m) => m.items[0].a), [3333.33, 3333.33, 3333.34]);
+  assert.equal(L2.planInfo(S, plan).left, 10000);
+  assert.equal(L2.validateState(S).ok, true);
+});
