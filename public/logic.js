@@ -39,9 +39,16 @@ export function equalSplit(amount, names) {
 export const getM = (S, ym, cardId) => S.months.find((m) => m.ym === ym && (cardId == null || (m.cardId || 'card-default') === cardId));
 export const monthsAsc = (S) => S.months.slice().sort((a, b) => (a.ym < b.ym ? -1 : 1));
 export const monthsDesc = (S) => S.months.slice().sort((a, b) => (a.ym < b.ym ? 1 : -1));
+export const daysIn = (ym) => { const p = ym.split('-'); return new Date(+p[0], +p[1], 0).getDate(); };
+export const dueOn = (ym, day) => ym + '-' + pad(Math.min(day || 1, daysIn(ym)));
+/** A date n months later; the day is kept, or pulled back to the end of a shorter month. */
+export function addMonthsISO(iso, n) {
+  const p = iso.split('-'), ym = addM(p[0] + '-' + p[1], n);
+  return dueOn(ym, +p[2]);
+}
 export function ensureMonth(S, ym, day, cardId = 'card-default') {
   let m = getM(S, ym, cardId);
-  if (!m) { m = { ym, cardId, due: ym + '-' + pad(Math.min(day || 1, 28)), items: [] }; S.months.push(m); }
+  if (!m) { m = { ym, cardId, due: dueOn(ym, day), items: [] }; S.months.push(m); }
   return m;
 }
 /** The latest month that is not in the future, or the oldest month if every month is ahead. */
@@ -103,10 +110,85 @@ export function planAmounts(total, n) {
   const c = cents(total), b = Math.floor(c / n);
   return { each: b / 100, last: (c - b * (n - 1)) / 100 };
 }
+/* ---------- loans: the same method as the lending-solver site ---------- */
+/** rate is per month as a fraction (0.07). kind is "flat" or "reducing". Rows: {n, payment, interest, principal, balance}. */
+export function buildSchedule(loan, months, rate, kind) {
+  const rows = []; let rem = loan, i, interest, principal, payment;
+  if (kind === 'flat') {
+    const totalInt = r2(loan * rate * months), basePay = r2((loan + totalInt) / months), baseInt = r2(totalInt / months);
+    let intLeft = totalInt;
+    for (i = 1; i <= months; i++) {
+      if (i === months) { interest = r2(intLeft); principal = r2(rem); }
+      else { interest = baseInt; principal = r2(basePay - interest); }
+      payment = r2(principal + interest); intLeft = r2(intLeft - interest); rem = r2(rem - principal); if (rem <= 0) rem = 0; // also turns -0 into 0
+      rows.push({ n: i, payment, interest, principal, balance: rem });
+    }
+  } else {
+    const pay = rate === 0 ? r2(loan / months) : r2(loan * rate / (1 - Math.pow(1 + rate, -months)));
+    for (i = 1; i <= months; i++) {
+      interest = r2(rem * rate); principal = i === months ? r2(rem) : r2(pay - interest);
+      payment = r2(principal + interest); rem = r2(rem - principal); if (rem <= 0) rem = 0; // also turns -0 into 0
+      rows.push({ n: i, payment, interest, principal, balance: rem });
+    }
+  }
+  return rows;
+}
+/** Monthly rate at which the payments are worth exactly the money handed out. */
+export function effectiveRate(net, rows) {
+  if (net <= 0 || !rows.length) return 0;
+  const pv = (r) => rows.reduce((t, row, i) => t + row.payment / Math.pow(1 + r, i + 1), 0);
+  if (pv(0) <= net) return 0;
+  let lo = 0, hi = 5;
+  for (let k = 0; k < 80; k++) { const mid = (lo + hi) / 2; if (pv(mid) > net) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
+/** Every month of a loan plan, summed over the payers. p: {loan, months, rate (% a month), method, fee, payers, split?}.
+ *  Each payer's share of the loan gets its own schedule; the admin fee is shared in proportion and charged in month 1. */
+export function loanShares(p) {
+  const split = p.split && p.split.length ? p.split : equalSplit(p.loan, p.payers).map((x) => ({ p: x.p, a: x.a }));
+  const feeC = cents(p.fee || 0), loanC = cents(split.reduce((t, x) => t + x.a, 0));
+  let feeLeft = feeC;
+  const per = split.map((x, i) => {
+    const f = i === split.length - 1 ? feeLeft : Math.floor(feeC * cents(x.a) / loanC); feeLeft -= f;
+    const rows = buildSchedule(x.a, p.months, p.rate / 100, p.method);
+    if (f) { rows[0].payment = r2(rows[0].payment + f / 100); rows[0].fee = f / 100; }
+    return { p: x.p, share: x.a, fee: f / 100, rows };
+  });
+  return per;
+}
+/** The same plan month by month, summed over the payers (each month also lists every payer's part). */
+export function loanRows(p) {
+  const per = loanShares(p);
+  return per[0].rows.map((_, k) => {
+    const sum = (key) => per.reduce((t, x) => t + cents(x.rows[k][key] || 0), 0) / 100;
+    return { n: k + 1, payment: sum('payment'), interest: sum('interest'), principal: sum('principal'), balance: sum('balance'), fee: sum('fee'), shares: per.map((x) => ({ p: x.p, a: x.rows[k].payment })) };
+  });
+}
+/** Move every payment of a plan to a new first month and due day. Paid payments travel with it. */
+export function reschedulePlan(S, p, startYM, day) {
+  const moved = [];
+  S.months.forEach((m) => { m.items = m.items.filter((it) => { if (it.plan && it.plan.id === p.id) { moved.push(it); return false; } return true; }); });
+  p.start = startYM; p.day = day;
+  moved.forEach((it) => ensureMonth(S, addM(startYM, it.plan.k), day, p.cardId || 'card-default').items.push(it));
+}
+/** Rename a plan and the names of its monthly charges (charges that were renamed by hand are left alone). */
+export function renamePlan(S, p, name) {
+  const old = p.name + ' · installment ';
+  S.months.forEach((m) => m.items.forEach((it) => { if (it.plan && it.plan.id === p.id && it.d.startsWith(old)) it.d = name + ' · installment ' + it.d.slice(old.length); }));
+  p.name = name;
+}
+
 /** Create the monthly installment charges. Months up to plan.skip are already inside earlier bills.
  *  split ([{p, a}], each person's share of the whole price) is for unequal shares; without it each month is split equally.
  *  It is not stored: the monthly items already carry every person's share. */
 export function generatePlan(S, p, split) {
+  if (p.loan !== undefined) {
+    loanRows(p).forEach((r, k) => {
+      const ym = addM(p.start, k); if (p.skip && ym <= p.skip) return;
+      ensureMonth(S, ym, p.day, p.cardId || 'card-default').items.push({ id: uid(), d: p.name + ' · installment ' + (k + 1) + ' of ' + p.months, a: r.payment, shares: r.shares.map((x) => ({ p: x.p, a: x.a, pd: 0, n: '' })), plan: { id: p.id, k } });
+    });
+    return;
+  }
   const n = p.months, a = planAmounts(p.total, n);
   for (let k = 0; k < n; k++) {
     const ym = addM(p.start, k); if (p.skip && ym <= p.skip) continue;
@@ -119,14 +201,14 @@ export function generatePlan(S, p, split) {
 }
 /** Every payment of a plan, in order, with its state. */
 export function planSchedule(S, p) {
-  const a = planAmounts(p.total, p.months), rows = [];
+  const a = planAmounts(p.total, p.months), rows = [], lr = p.loan !== undefined ? loanRows(p) : null;
   for (let k = 0; k < p.months; k++) {
-    const ym = addM(p.start, k), amount = k === p.months - 1 ? a.last : a.each;
+    const ym = addM(p.start, k), amount = lr ? lr[k].payment : k === p.months - 1 ? a.last : a.each;
     let item = null;
     S.months.forEach((m) => m.items.forEach((it) => { if (it.plan && it.plan.id === p.id && it.plan.k === k) item = it; }));
     const pre = !!(p.skip && ym <= p.skip);
     const paid = pre ? true : (item ? iPaid(item) >= item.a - 0.005 : false);
-    rows.push({ k, ym, due: ym + '-' + pad(Math.min(p.day || 1, 28)), amount: item ? item.a : amount, pre, item, paid, missing: !pre && !item });
+    rows.push({ k, ym, due: dueOn(ym, p.day), amount: item ? item.a : amount, pre, item, paid, missing: !pre && !item });
   }
   return rows;
 }
@@ -137,7 +219,7 @@ export function planInfo(S, p) {
     if (r.paid) done++;
     else { left += cents(r.item ? r.item.a - iPaid(r.item) : r.amount); if (!next) next = r; }
   });
-  return { rows, done, left: left / 100, next, each: rows.find((r) => r.item && r.k < p.months - 1)?.item.a ?? a.each, last: a.last, end: addM(p.start, p.months - 1) };
+  return { rows, done, left: left / 100, next, each: (rows[1] || rows[0]).amount, last: a.last, end: addM(p.start, p.months - 1) };
 }
 
 /* ---------- validation (used by the API before anything is saved) ---------- */
@@ -164,7 +246,7 @@ export function validateState(d) {
     }
   }
   for (const p of d.plans || []) {
-    if (!p || typeof p.id !== 'string' || !(p.total > 0) || !(p.months >= 2 && p.months <= 60) || !/^\d{4}-\d{2}$/.test(p.start) || !Array.isArray(p.payers) || !p.payers.length) return bad('An installment plan is invalid.');
+    if (!p || typeof p.id !== 'string' || !(p.total > 0) || !(p.months >= 1 && p.months <= 120) || !/^\d{4}-\d{2}$/.test(p.start) || !Array.isArray(p.payers) || !p.payers.length) return bad('An installment plan is invalid.');
   }
   return { ok: true };
 }

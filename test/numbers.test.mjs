@@ -167,3 +167,47 @@ test('an installment with unequal shares adds up per person and per month', asyn
   assert.equal(L2.planInfo(S, plan).left, 10000);
   assert.equal(L2.validateState(S).ok, true);
 });
+
+test('loan schedule matches the lending-solver site and always adds up', async () => {
+  const L2 = await import('../public/logic.js');
+  // the site's own example: 10,000 for 3 months at 7% flat
+  assert.deepEqual(L2.buildSchedule(10000, 3, 0.07, 'flat').map((r) => [r.payment, r.interest, r.principal, r.balance]),
+    [[4033.33, 700, 3333.33, 6666.67], [4033.33, 700, 3333.33, 3333.34], [4033.34, 700, 3333.34, 0]]);
+  for (let i = 0; i < 400; i++) {
+    const loan = 100 + Math.floor(Math.random() * 500000) / 100, months = 1 + (i % 36), kind = i % 2 ? 'flat' : 'reducing', rate = [0, 0.05, 0.07, 0.1][i % 4];
+    const rows = L2.buildSchedule(loan, months, rate, kind);
+    assert.equal(rows.length, months);
+    assert.equal(Math.round(rows.reduce((t, r) => t + r.principal, 0) * 100), Math.round(loan * 100));
+    assert.equal(rows.at(-1).balance, 0);
+  }
+});
+test('loan plan with two payers and an admin fee: month charges equal each payer\'s own schedule', async () => {
+  const L2 = await import('../public/logic.js');
+  const S = { v: 2, people: [], months: [], plans: [] };
+  const plan = { id: 'lp', name: 'Loan', payers: ['A', 'B'], loan: 10000, rate: 7, method: 'flat', fee: 50, months: 3, offset: 1, startDate: '2026-12-31', start: '2027-01', day: 31, total: 0, skip: null, gen: true, split: [{ p: 'A', a: 7000 }, { p: 'B', a: 3000 }] };
+  plan.total = L2.loanRows(plan).reduce((t, r) => t + r.payment, 0);
+  S.plans.push(plan); L2.generatePlan(S, plan);
+  assert.equal(S.months.length, 3);
+  assert.deepEqual(S.months.map((m) => m.due), ['2027-01-31', '2027-02-28', '2027-03-31']);
+  assert.equal(L2.validateState(S).ok, true);
+  const a = L2.buildSchedule(7000, 3, 0.07, 'flat'), b = L2.buildSchedule(3000, 3, 0.07, 'flat');
+  const m1 = S.months[0].items[0].shares; // the fee is shared 35 / 15 and charged in month 1
+  assert.equal(m1[0].a, Math.round((a[0].payment + 35) * 100) / 100);
+  assert.equal(m1[1].a, Math.round((b[0].payment + 15) * 100) / 100);
+  const total = S.months.reduce((t, m) => t + Math.round(m.items[0].a * 100), 0);
+  assert.equal(total, Math.round(plan.total * 100));
+  assert.equal(Math.round(total), 1000000 + 210000 + 5000);
+});
+test('moving and renaming a plan keeps every payment and its paid state', async () => {
+  const L2 = await import('../public/logic.js');
+  const S = { v: 2, people: [], months: [], plans: [] };
+  const plan = { id: 'mv', name: 'Old', payers: ['A'], loan: 3000, rate: 0, method: 'flat', fee: 0, months: 3, offset: 0, startDate: '2027-01-05', start: '2027-01', day: 5, total: 3000, skip: null, gen: true };
+  S.plans.push(plan); L2.generatePlan(S, plan);
+  S.months[0].items[0].shares[0].pd = 1000;
+  L2.reschedulePlan(S, plan, '2027-06', 20); L2.renamePlan(S, plan, 'New');
+  const items = S.months.flatMap((m) => m.items.map((it) => [m.ym, it.d, it.plan.k, it.shares[0].pd]));
+  assert.deepEqual(items.filter((x) => x[0] >= '2027-06').map((x) => x.slice(1)).sort(), [['New · installment 1 of 3', 0, 1000], ['New · installment 2 of 3', 1, 0], ['New · installment 3 of 3', 2, 0]].sort());
+  assert.equal(S.months.filter((m) => m.ym === '2027-06')[0].due, '2027-06-20');
+  assert.equal(L2.validateState(S).ok, true);
+  assert.equal(L2.addMonthsISO('2027-01-31', 1), '2027-02-28');
+});
