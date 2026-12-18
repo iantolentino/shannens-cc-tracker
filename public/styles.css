@@ -162,7 +162,7 @@ tr.click:focus-visible{outline-offset:-2px}
 /* people cards */
 .pbar{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:20px}
 .pbar .grow{flex:1 1 220px}
-.pgrid{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.pgrid{display:grid;align-items:start;gap:14px;grid-template-columns:minmax(0,1fr)}
 @media (min-width:700px){.pgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1000px){.pgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .pc{display:flex;flex-direction:column;gap:12px;align-content:start}
