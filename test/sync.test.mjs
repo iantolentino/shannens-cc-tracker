@@ -194,6 +194,7 @@ test('sync keeps a card if another device adds a month during deletion', async (
     return server(store,url,options);
   });
   await a.run("deleteEmptyCard('test')");
+  await a.run('flush()'); // the one-time person-ID migration rides along in a second save
   assert.equal(a.data().cards.some((c)=>c.id==='test'),true);assert.equal(a.data().months.length,2);
   assert.equal(a.run('dirty'),false);assert.equal((await store.get()).data.cards.length,2);
 });
