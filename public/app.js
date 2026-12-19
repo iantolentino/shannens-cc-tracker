@@ -1221,10 +1221,19 @@ async function shareSOA(st) {
   } catch (e) { if (e.name !== 'AbortError') toast('Could not share the statement'); }
 }
 
+/* blurred page + skeleton while the hard refresh runs */
+function showRefreshVeil() {
+  if ($('#refreshVeil')) return;
+  const v = document.createElement('div'); v.id = 'refreshVeil'; v.setAttribute('role', 'status'); v.setAttribute('aria-live', 'polite');
+  v.innerHTML = '<div class="rv-box"><div class="rv-head"><i class="sk sk-title"></i><i class="sk sk-pill"></i></div><div class="rv-grid"><i class="sk sk-tile"></i><i class="sk sk-tile"></i><i class="sk sk-tile"></i><i class="sk sk-wide"></i><i class="sk sk-tile"></i><i class="sk sk-tile"></i></div><p class="rv-msg"><span class="rv-spin" aria-hidden="true"></span>Updating to the latest version…</p></div>';
+  document.body.appendChild(v); document.body.classList.add('refreshing');
+}
+function hideRefreshVeil() { $('#refreshVeil')?.remove(); document.body.classList.remove('refreshing'); }
 let refreshingSite = false;
 async function refreshSite(button) {
   if (refreshingSite) return;
   refreshingSite = true; button.disabled = true; const icon = button.classList.contains('icon-btn'); if (icon) button.classList.add('spin'); else button.textContent = 'Refreshing…';
+  showRefreshVeil(); const started = Date.now();
   try {
     clearTimeout(timer);
     for (let attempt = 0; saving && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 250));
@@ -1234,9 +1243,12 @@ async function refreshSite(button) {
     const results = await Promise.all(['/', '/index.html', '/theme.js', '/dropdown.js', '/app.js', '/logic.js', '/sync.js', '/styles.css'].map((url) => fetch(url, { cache: 'reload', credentials: 'same-origin' })));
     if (results.some((response) => !response.ok)) throw new Error('Could not refresh files');
     if (!icon) try { sessionStorage.setItem('cc-refresh-settings', '1'); } catch {}
-    const url = new URL(location.href); url.searchParams.set('refresh', String(Date.now())); location.replace(url.href);
-  } catch { toast('Refresh failed. Check your internet and try again.'); }
+    await new Promise((r) => setTimeout(r, Math.max(0, 700 - (Date.now() - started)))); // let the loading screen show
+    document.documentElement.classList.add('reloading');
+    const url = new URL(location.href); url.searchParams.set('refresh', String(Date.now())); location.replace(url.href); return;
+  } catch { hideRefreshVeil(); toast('Refresh failed. Check your internet and try again.'); }
   finally {
+    if (!document.documentElement.classList.contains('reloading')) hideRefreshVeil();
     refreshingSite = false;
     document.querySelectorAll('[data-refresh-site]').forEach((b) => { b.disabled = false; b.classList.remove('spin'); if (!b.classList.contains('icon-btn')) b.textContent = 'Refresh'; });
   }
