@@ -1006,3 +1006,42 @@ button.cs-front:active,.cs-back:active{transform:scale(.97)}
 .rc-back{white-space:nowrap}
 .rc-cards{width:100%;align-self:stretch;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.rc-card span{min-width:110px}
 .soa .rc-cards{display:flex!important;flex-wrap:wrap}.soa .rc-card{flex:1 1 260px}
+/* mobile drawer: the X sits above the header so it can be tapped */
+.menu-close{z-index:30!important}
+/* sidebar footer: Sign out + refresh, always visible */
+.dept-foot{position:sticky;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-top:1px solid var(--stone);background:inherit;z-index:5}
+.dept-foot .sign-out{margin:0!important}
+.icon-btn{width:40px;height:40px;display:grid;place-items:center;padding:0;border:1px solid var(--stone);border-radius:999px;background:var(--counter);color:var(--olive)}
+.icon-btn:hover{background:var(--olive-8)}
+.icon-btn.spin svg{animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* receipt top bar */
+.rc-top{display:flex!important;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.rc-back{padding:6px 14px!important;font-size:var(--t15)}
+.rc-sel{width:auto!important;min-width:0;padding:6px 30px 6px 10px!important;font-size:var(--t15)!important;height:auto}
+.soa .rc-cards{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.soa .rc-card{flex:none;min-width:0}
+.rc-card span{min-width:0!important}
+@media (max-width:1100px){.soa .rc-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:820px){.soa .rc-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.soa .rc-cards{grid-template-columns:1fr}}
+@media (max-width:800px){.dept.open .dept-body{z-index:60}.dept.open .menu-close{position:absolute!important;top:12px!important;right:12px!important;left:auto!important}}
+.dept-foot{margin-top:auto}
+@media (max-width:800px){.dept.open .dept-top{pointer-events:none}.dept.open .dept-top .menu-btn{visibility:hidden}}
+#rcBody .soa>.rc-top,#rcBody .soa>.rc-cards{align-self:stretch;width:100%}
+#rcBody .rc-top select.rc-sel{width:auto!important;flex:0 0 auto;max-width:200px}
+#rcBody .rc-card span{flex:1 1 auto;min-width:0!important}
+#rcBody .rc-top>.dd,#rcBody .rc-top>*{width:auto!important;flex:0 0 auto;margin:0}
+#rcBody .rc-top .dd{min-width:150px;max-width:200px}
+#rcBody .rc-top .dd button,#rcBody .rc-top .dd>*:first-child{padding-block:6px;font-size:var(--t15)}
+/* card tiles follow the window width: 4, 3, 2, then 1 per row */
+#rcBody .soa{container-type:inline-size}
+#rcBody .soa .rc-cards{grid-template-columns:1fr}
+@container (min-width:340px){#rcBody .soa .rc-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (min-width:560px){#rcBody .soa .rc-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (min-width:760px){#rcBody .soa .rc-cards{grid-template-columns:repeat(4,minmax(0,1fr))}}
+/* card tile: chip + name on top, amount underneath */
+#rcBody .rc-card{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto auto;column-gap:8px;row-gap:4px;align-items:center}
+#rcBody .rc-card b{grid-column:1 / -1;font-size:var(--t17)}
+#rcBody .rc-card span{overflow:hidden}
+.dept-foot .icon-btn{width:30px;height:30px;border:0;background:none}.dept-foot .icon-btn svg{width:17px;height:17px}.dept-foot .icon-btn:hover{background:none;opacity:.75}

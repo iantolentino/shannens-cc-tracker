@@ -1027,21 +1027,28 @@ function hideCard(cardId) {
 /* statement of account for one person (the SOA button on a card) */
 /* Receipt: one person's charges across every card, matched by their ID (read only) */
 function cardDataFor(id) { return { ...S, months: S.months.filter((m) => (m.cardId || 'card-default') === id), plans: S.plans.filter((p) => (p.cardId || 'card-default') === id) }; }
-function receiptStatement(key, ym) {
+function receiptStatement(key, f) {
+  const ahead = /^n(\d+)$/.exec(f || ''), ym = ahead ? null : f || null, until = ahead ? addM(curYM, +ahead[1]) : null;
   let name = key, total = 0, paid = 0, owe = 0, count = 0; const groups = [], perCard = [];
   activeCards().forEach((c) => {
     const P = allPeople(cardDataFor(c.id)).find((x) => x.key === key); if (!P || !P.lines.length) return;
-    name = P.name; const st = personStatement(S, P, ym); if (!st.count) return;
+    name = P.name; let st = personStatement(S, P, ym);
+    if (until) { const groups = st.groups.filter((g) => g.m.ym <= until), rows = groups.flatMap((g) => g.rows), t = rows.reduce((n, l) => n + l.s.a, 0), pd = rows.reduce((n, l) => n + Math.min(l.s.a, l.s.pd || 0), 0); st = { ...st, groups, count: rows.length, total: t, paid: pd, owe: t - pd }; }
+    if (!st.count) return;
     st.groups.forEach((g) => groups.push({ ...g, label: c.name + (c.bank ? ' · ' + c.bank : '') + ' — ' + ymLabel(g.m.ym) + ' · due ' + fdue(g.m.due) }));
     perCard.push({ c, st }); total += st.total; paid += st.paid; owe += st.owe; count += st.count;
   });
   const P = allPeople(S).find((x) => x.key === key); if (P) name = P.name;
-  return { name: name + (idTag(key) ? ' ' + idTag(key) : ''), ym: null, groups, perCard, total, paid, owe, count, title: 'Receipt · all cards', sub: (ym ? ymLabel(ym) + ' bills' : 'All unpaid charges') + ' · ' + perCard.length + ' card' + (perCard.length === 1 ? '' : 's') };
+  return { name: name + (idTag(key) ? ' ' + idTag(key) : ''), ym: null, groups, perCard, total, paid, owe, count, title: 'Receipt · all cards', sub: (ym ? ymLabel(ym) + ' bills' : until ? 'Unpaid up to ' + ymLabel(until) : 'All months, unpaid') + ' · ' + perCard.length + ' card' + (perCard.length === 1 ? '' : 's') };
 }
 const SRCH_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+function simpleReceipt(st) {
+  const rows = st.perCard.map((x) => ({ m: {}, it: { d: x.c.name + (x.c.bank ? ' · ' + x.c.bank : ''), shares: [1] }, s: { a: x.st.owe, pd: 0, n: x.st.count + ' item' + (x.st.count === 1 ? '' : 's') + ' unpaid' } }));
+  return { ...st, groups: [{ m: { ym: '', due: '' }, label: 'Balance per card', rows }], count: rows.length };
+}
 function openReceipt() {
   const list = activePeople().slice().sort((a, b) => a.name.localeCompare(b.name));
-  ui.rc = { key: null, ym: '', q: '' };
+  ui.rc = { key: null, ym: '', q: '', view: 'simple' };
   openModal('Receipt', '<div id="rcBody"></div>', 'wide'); renderReceipt();
 }
 function renderReceipt() {
@@ -1056,10 +1063,12 @@ function renderReceipt() {
     return;
   }
   const yms = [...new Set(S.months.map((m) => m.ym))].sort().reverse();
-  const st = receiptStatement(ui.rc.key, ui.rc.ym || null); ui.rc.st = st;
-  body.innerHTML = '<div class="soa"><div class="soa-top rc-top"><button class="plaque rc-back" data-rc-back type="button">‹ All people</button><label class="f"><select id="rcYm" aria-label="Which bills"><option value="">All unpaid</option>' + yms.map((y) => '<option value="' + y + '"' + (ui.rc.ym === y ? ' selected' : '') + '>' + esc(ymLabel(y)) + '</option>').join('') + '</select></label></div>' +
+  const st = receiptStatement(ui.rc.key, ui.rc.ym);
+  const opts = [['', 'All months'], ['n0', 'This month'], ['n3', '3 months ahead'], ['n5', '5 months ahead']].concat(yms.map((y) => [y, ymLabel(y)]));
+  const shown = ui.rc.view === 'detailed' ? st : simpleReceipt(st); ui.rc.st = shown;
+  body.innerHTML = '<div class="soa"><div class="rc-top"><button class="btn2 rc-back" data-rc-back type="button">‹ Back</button><select id="rcYm" class="rc-sel" aria-label="Which months">' + opts.map(([v, l]) => '<option value="' + v + '"' + (ui.rc.ym === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select><select id="rcView" class="rc-sel" aria-label="View"><option value="simple"' + (ui.rc.view !== 'detailed' ? ' selected' : '') + '>Simple view</option><option value="detailed"' + (ui.rc.view === 'detailed' ? ' selected' : '') + '>Detailed view</option></select></div>' +
     (st.perCard.length ? '<div class="rc-cards">' + st.perCard.map((x) => '<div class="rc-card"><i class="' + cardColor(x.c) + '"></i><span>' + esc(x.c.name) + '<small>' + esc(x.c.bank || '') + '</small></span><b class="n">' + money(x.st.owe) + '</b></div>').join('') + '</div>' : '') +
-    receiptHTML(st) + '</div><div class="row-act soa-act"><button class="counter-btn" data-rcshare="1" type="button">Share</button>' + (isApple() ? '' : '<button class="btn2" data-rcimage="1" type="button">Download</button>') + '<button class="btn2" data-closem="1" type="button">Close</button></div>';
+    receiptHTML(shown) + '</div><div class="row-act soa-act"><button class="counter-btn" data-rcshare="1" type="button">Share</button>' + (isApple() ? '' : '<button class="btn2" data-rcimage="1" type="button">Download</button>') + '<button class="btn2" data-closem="1" type="button">Close</button></div>';
 }
 /* which cards a person is on, with their balance on each (read only) */
 function openPersonCards(key) {
@@ -1215,20 +1224,21 @@ async function shareSOA(st) {
 let refreshingSite = false;
 async function refreshSite(button) {
   if (refreshingSite) return;
-  refreshingSite = true; button.disabled = true; button.textContent = 'Refreshing…';
+  refreshingSite = true; button.disabled = true; const icon = button.classList.contains('icon-btn'); if (icon) button.classList.add('spin'); else button.textContent = 'Refreshing…';
   try {
     clearTimeout(timer);
     for (let attempt = 0; saving && attempt < 20; attempt++) await new Promise((resolve) => setTimeout(resolve, 250));
     if (dirty && !saving && !conflict) await flush();
     if (dirty || saving || conflict) { toast('Please save your changes or resolve the save error before refreshing.'); return; }
-    const results = await Promise.all(['/theme.js', '/dropdown.js', '/app.js', '/logic.js', '/sync.js', '/styles.css'].map((url) => fetch(url, { cache: 'reload', credentials: 'same-origin' })));
+    try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); const regs = await navigator.serviceWorker?.getRegistrations?.(); (regs || []).forEach((r) => r.update()); } catch {}
+    const results = await Promise.all(['/', '/index.html', '/theme.js', '/dropdown.js', '/app.js', '/logic.js', '/sync.js', '/styles.css'].map((url) => fetch(url, { cache: 'reload', credentials: 'same-origin' })));
     if (results.some((response) => !response.ok)) throw new Error('Could not refresh files');
-    try { sessionStorage.setItem('cc-refresh-settings', '1'); } catch {}
+    if (!icon) try { sessionStorage.setItem('cc-refresh-settings', '1'); } catch {}
     const url = new URL(location.href); url.searchParams.set('refresh', String(Date.now())); location.replace(url.href);
   } catch { toast('Refresh failed. Check your internet and try again.'); }
   finally {
     refreshingSite = false;
-    const current = $('[data-refresh-site]'); if (current) { current.disabled = false; current.textContent = 'Refresh'; }
+    document.querySelectorAll('[data-refresh-site]').forEach((b) => { b.disabled = false; b.classList.remove('spin'); if (!b.classList.contains('icon-btn')) b.textContent = 'Refresh'; });
   }
 }
 
@@ -1414,6 +1424,7 @@ document.addEventListener('change', (e) => {
   if (t.closest?.('#modal form')) ui.formDirty = true;
   if (t.classList.contains('pn')) { const nw = t.closest('.prow').querySelector('.pnew'); nw.hidden = t.value !== '__new'; if (!nw.hidden) nw.focus(); updateAssigned(); return; }
   if (t.id === 'rcYm') { ui.rc.ym = t.value; renderReceipt(); return; }
+  if (t.id === 'rcView') { ui.rc.view = t.value; renderReceipt(); return; }
   if (t.id === 'soaym') { ui.soa.ym = t.value || null; renderSOA(); return; }
   if (t.id === 'soaDue') {
     const m = ui.soa?.ym && getM(S, ui.soa.ym, ui.cardId), v = t.value;
