@@ -1059,3 +1059,9 @@ body.refreshing #shell,body.refreshing .tabbar{filter:blur(6px) saturate(.8);tra
 .rv-msg{display:flex;align-items:center;justify-content:center;gap:10px;margin:4px 0 0;font-weight:600;color:var(--olive-dk)}
 .rv-spin{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--olive-14);border-top-color:var(--olive);animation:spin .8s linear infinite}
 @media (prefers-reduced-motion:reduce){.sk,.rv-spin{animation:none}}
+/* item row: pencil + trash icons with a hover label */
+.xb.ib{position:relative;display:inline-grid;place-items:center;min-width:34px;height:32px;padding:0 6px}
+.xb.ib svg{width:17px;height:17px}
+.xb.ib.del{color:var(--danger,#b42318)}
+.xb.ib.del.sure{padding:0 10px;font-weight:700}
+.xb.ib[data-tip]:hover::after,.xb.ib[data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);padding:3px 8px;border-radius:6px;background:var(--ink,#1c1c1e);color:var(--counter,#fff);font-size:12px;font-weight:600;white-space:nowrap;pointer-events:none;z-index:5}

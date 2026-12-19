@@ -354,7 +354,7 @@ function lineHTML(l) {
   const others = it.shares.filter((x, i) => i !== l.si).map((x) => x.p).join(', ');
   return '<div class="ln' + (paid ? ' paid' : '') + '"><input type="checkbox" data-tog="' + key + '" ' + (paid ? 'checked' : '') + ' aria-label="Paid: ' + esc(it.d) + '"><input class="ed d" data-f="d|' + key + '" value="' + esc(it.d) + '" aria-label="Product">' +
     '<div class="r2"><input class="ed a" data-f="a|' + key + '" type="number" step="0.01" min="0.01" value="' + s.a + '" aria-label="Price">' + pill(st) + '</div>' +
-    '<div class="r3"><input class="ed nt rem" data-f="n|' + key + '" value="' + esc(s.n) + '" placeholder="Add a remark" aria-label="Remarks"><button class="xb" data-split="' + it.id + '" type="button" title="Split or edit this bill" aria-label="Split or edit bill">Split</button><button class="xb' + (sure ? ' sure' : '') + '" data-del="' + key + '" type="button" aria-label="Remove">' + (sure ? 'Remove?' : '✕') + '</button></div>' +
+    '<div class="r3"><input class="ed nt rem" data-f="n|' + key + '" value="' + esc(s.n) + '" placeholder="Add a remark" aria-label="Remarks"><button class="xb ib" data-split="' + it.id + '" type="button" data-tip="Edit" aria-label="Edit or split this bill">' + PENCIL + '</button><button class="xb ib del' + (sure ? ' sure' : '') + '" data-del="' + key + '" type="button" data-tip="Delete" aria-label="Delete">' + (sure ? 'Delete?' : TRASH) + '</button></div>' +
     (multi ? '<div class="sp">Bill ' + money(it.a) + ' split with ' + esc(others) + '</div>' : '') + '</div>';
 }
 
@@ -788,7 +788,9 @@ function openEditPlan(id) {
   const p = S.plans.find((x) => x.id === id); if (!p) return;
   const startDate = p.startDate || L.dueOn(p.start, p.day), offset = p.startDate ? p.offset || 0 : 0, locked = !!p.skip;
   const auto = +L.addMonthsISO(startDate, offset).slice(8) === (p.day || 1);
+  const whole = p.loan !== undefined ? p.loan : p.total, cur = p.split && p.split.length ? p.split : equalSplit(whole, p.payers);
   openModal('Edit installment', '<form id="feditplan" data-id="' + esc(id) + '"><label class="f">Name<input id="pp" maxlength="80" value="' + esc(p.name) + '"></label>' +
+    '<input id="mt2" type="hidden" value="' + whole + '">' + payersHTML(cur.map((x) => ({ p: x.p, a: x.a })), 'Split the ' + money(whole) + ' between people. Only months with no payment yet are re-split; paid months stay as they are.') +
     (locked ? '<p class="help" style="margin:0">This plan includes payments from earlier bills, so its dates cannot be moved. You can still rename it.</p>' :
       '<div class="f"><label for="pstart">Start date</label>' + dateStep(startDate) + '</div><div class="two-f">' + offsetSelect(offset) + '<label class="f">Due day<input id="pday" type="number" min="1" max="31" inputmode="numeric" value="' + (p.day || 1) + '" data-months="' + p.months + '"' + (auto ? '' : ' data-touched="1"') + '><span class="help" id="pdayhelp"></span></label></div>' +
       '<p class="help" style="margin:0">Moving the dates moves every payment of this plan to its new month. Payments already marked paid move with it. Amounts do not change.</p>') +
@@ -1572,6 +1574,21 @@ document.addEventListener('submit', (e) => {
       const startYM = L.addMonthsISO(startDate, offset).slice(0, 7);
       if (startYM !== p.start || day !== p.day) L.reschedulePlan(S, p, startYM, day);
       p.startDate = startDate; p.offset = offset;
+    }
+    const whole = p.loan !== undefined ? p.loan : p.total, sh = readShares(whole);
+    if (sh.error) { err.textContent = sh.error; return; }
+    const before = JSON.stringify((p.split && p.split.length ? p.split : equalSplit(whole, p.payers)).map((x) => [personKey(x.p), r2(x.a)]));
+    if (JSON.stringify(sh.shares.map((x) => [personKey(x.p), r2(x.a)])) !== before) {
+      p.payers = sh.shares.map((x) => x.p); p.split = sh.shares.map((x) => ({ p: x.p, a: x.a }));
+      const lr = p.loan !== undefined ? L.loanRows(p) : null, n = p.months;
+      S.months.forEach((m) => m.items.forEach((it) => {
+        if (!it.plan || it.plan.id !== p.id || it.shares.some((x) => (x.pd || 0) > 0)) return; // months with a payment keep their split
+        const k = it.plan.k;
+        it.shares = lr ? lr[k].shares.map((x) => ({ p: x.p, a: x.a, pd: 0, n: '' })) : p.split.map((x) => { const a = planAmounts(x.a, n); return { p: x.p, a: k === n - 1 ? a.last : a.each, pd: 0, n: '' }; });
+        it.a = sumShares(it);
+      }));
+      S.inactivePeople = (S.inactivePeople || []).filter((key) => !p.payers.some((nm) => personKey(nm) === key));
+      p.payers.forEach((nm) => addToCard(personKey(nm)));
     }
     if (name !== p.name) L.renamePlan(S, p, name);
     save(); closeModal(); render(); toast('Installment updated'); return;
