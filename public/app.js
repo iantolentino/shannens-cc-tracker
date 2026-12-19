@@ -411,9 +411,9 @@ function personMenu(P, owe) {
 /* statements: one receipt per person */
 function receiptHTML(st) {
   const D = cardData(), single = !!st.ym, m = single ? getM(D, st.ym) : null;
-  const title = single ? 'Monthly statement' : 'Statement of account';
-  const sub = single ? ymLabel(st.ym) + ' bill · due ' + fdue(m.due) : 'All unpaid charges';
-  const rows = st.groups.map((g) => (single ? '' : '<li class="gl">' + esc(ymLabel(g.m.ym)) + ' · due ' + esc(fdue(g.m.due)) + '</li>') +
+  const title = st.title || (single ? 'Monthly statement' : 'Statement of account');
+  const sub = st.sub || (single ? ymLabel(st.ym) + ' bill · due ' + fdue(m.due) : 'All unpaid charges');
+  const rows = st.groups.map((g) => (single ? '' : '<li class="gl">' + esc(g.label || ymLabel(g.m.ym) + ' · due ' + fdue(g.m.due)) + '</li>') +
     g.rows.map((l) => {
       const paid = sPaid(l.s);
       return '<li class="i' + (paid ? ' pd' : '') + '"><span>' + esc(l.it.d) + (l.it.shares.length > 1 ? '<small>Your share of the ' + money(l.it.a) + ' bill</small>' : '') + (l.s.n ? '<small>' + esc(l.s.n) + '</small>' : '') + '</span><span class="n">' + money(l.s.a) + (paid ? '<small>Paid</small>' : '') + '</span></li>';
@@ -500,7 +500,7 @@ function pageSettings() {
     const lastCard = activeCards().length === 1;
     return '<div class="settings-month"><div><b>' + esc(c.name) + (c.id === ui.cardId ? ' <span class="help">(current)</span>' : '') + '</b><div class="help">' + esc(c.bank || 'Credit card') + ' · ' + records + ' preserved</div></div><div class="row-act">' + renameButton + '<button class="plaque warn" data-hide-card="' + esc(c.id) + '" type="button"' + (lastCard ? ' disabled title="At least one card must remain active"' : '') + '>Hide card</button>' + deleteButton + '</div></div>';
   }).join('');
-  const peopleRows = activePeople().map((p) => '<div class="settings-month"><b>' + esc(p.name) + '</b><div class="row-act"><button class="plaque" data-rename-person="' + esc(p.key) + '" type="button">Rename</button><button class="plaque warn" data-delete-person="' + esc(p.key) + '" type="button">Delete person</button></div></div>').join('') || '<p class="help">No people yet.</p>';
+  const peopleRows = activePeople().map((p) => '<div class="settings-month sp-row"><b>' + esc(p.name) + ' <span class="pc-id">' + esc(idTag(p.key)) + '</span></b><details class="more"><summary aria-label="Actions for ' + esc(p.name) + '">⋮</summary><div class="menu"><button type="button" data-view-person="' + esc(p.key) + '">View cards</button><button type="button" data-rename-person="' + esc(p.key) + '">Edit</button><button type="button" class="danger" data-delete-person="' + esc(p.key) + '">' + TRASH + 'Delete</button></div></details></div>').join('') || '<p class="help">No people yet.</p>';
   const peopleSection = '<section class="counter settings-people"><h2>Manage people</h2><button class="plaque" data-act="person" type="button">Add person</button><div class="settings-month-list">' + peopleRows + '</div></section>';
   const look = window.theme || { style: 'classic', mode: 'light', color: 'original', name: 'CC Tracker' };
   const pick = (id, label, value, options) => '<label class="f">' + label + '<select id="' + id + '">' + options.map(([v, text]) => '<option value="' + v + '"' + (v === value ? ' selected' : '') + '>' + text + '</option>').join('') + '</select></label>';
@@ -612,7 +612,7 @@ function cardPickerHTML() {
   if (v === 'list') body = '<div class="cs-list">' + list.map((c) => '<button type="button" class="cs-row' + (c.id === ui.cardId ? ' on' : '') + '" data-pick-card="' + esc(c.id) + '"' + (c.id === ui.cardId ? ' aria-current="true"' : '') + '><i class="' + cardColor(c) + '"></i><span><b>' + esc(c.name) + '</b><small>' + esc(c.bank || 'Credit card') + '</small></span></button>').join('') + '</div>';
   else if (v === 'dropdown') body = '<select id="cardSelect" aria-label="Credit card">' + list.map((c) => '<option value="' + esc(c.id) + '"' + (c.id === ui.cardId ? ' selected' : '') + '>' + esc(c.name) + (c.bank ? ' · ' + esc(c.bank) : '') + '</option>').join('') + '</select>';
   else body = cardStackHTML();
-  return '<div class="cs-head"><span class="cs-label">Credit cards</span>' + tools + '</div>' + body;
+  return '<div class="cs-head"><button class="plaque cs-add" data-act="addcard" type="button">+ Add Card</button>' + tools + '</div>' + body;
 }
 function cardStackHTML() {
   const list = activeCards(), at = Math.max(0, list.findIndex((c) => c.id === ui.cardId));
@@ -1025,6 +1025,53 @@ function hideCard(cardId) {
 }
 
 /* statement of account for one person (the SOA button on a card) */
+/* Receipt: one person's charges across every card, matched by their ID (read only) */
+function cardDataFor(id) { return { ...S, months: S.months.filter((m) => (m.cardId || 'card-default') === id), plans: S.plans.filter((p) => (p.cardId || 'card-default') === id) }; }
+function receiptStatement(key, ym) {
+  let name = key, total = 0, paid = 0, owe = 0, count = 0; const groups = [], perCard = [];
+  activeCards().forEach((c) => {
+    const P = allPeople(cardDataFor(c.id)).find((x) => x.key === key); if (!P || !P.lines.length) return;
+    name = P.name; const st = personStatement(S, P, ym); if (!st.count) return;
+    st.groups.forEach((g) => groups.push({ ...g, label: c.name + (c.bank ? ' · ' + c.bank : '') + ' — ' + ymLabel(g.m.ym) + ' · due ' + fdue(g.m.due) }));
+    perCard.push({ c, st }); total += st.total; paid += st.paid; owe += st.owe; count += st.count;
+  });
+  const P = allPeople(S).find((x) => x.key === key); if (P) name = P.name;
+  return { name: name + (idTag(key) ? ' ' + idTag(key) : ''), ym: null, groups, perCard, total, paid, owe, count, title: 'Receipt · all cards', sub: (ym ? ymLabel(ym) + ' bills' : 'All unpaid charges') + ' · ' + perCard.length + ' card' + (perCard.length === 1 ? '' : 's') };
+}
+const SRCH_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>';
+function openReceipt() {
+  const list = activePeople().slice().sort((a, b) => a.name.localeCompare(b.name));
+  ui.rc = { key: null, ym: '', q: '' };
+  openModal('Receipt', '<div id="rcBody"></div>', 'wide'); renderReceipt();
+}
+function renderReceipt() {
+  const body = $('#rcBody'); if (!body || !ui.rc) return;
+  const list = activePeople().slice().sort((a, b) => a.name.localeCompare(b.name));
+  if (!ui.rc.key) {
+    const q = ui.rc.q.trim().toLowerCase(), hits = list.filter((p) => !q || p.name.toLowerCase().includes(q) || String(idOf(p.key) || '').includes(q.replace('#', '')));
+    const rows = hits.map((p) => { const st = receiptStatement(p.key, null); return '<button type="button" class="rc-person" data-rc-pick="' + esc(p.key) + '"><span class="pc-name">' + esc(p.name) + ' <span class="pc-id">' + esc(idTag(p.key)) + '</span></span><span class="help">' + st.perCard.length + ' card' + (st.perCard.length === 1 ? '' : 's') + '</span><b class="n" style="color:' + (st.owe > 0.005 ? 'var(--bronze)' : 'var(--olive)') + '">' + money(st.owe) + '</b></button>'; }).join('');
+    const had = document.activeElement?.id === 'rcQ';
+    body.innerHTML = '<div class="pv"><div class="rc-search">' + SRCH_ICON + '<input id="rcQ" type="search" placeholder="Search name or ID" aria-label="Search people" value="' + esc(ui.rc.q) + '" autocomplete="off"></div><div class="rc-list">' + (rows || '<p class="help">No one matches.</p>') + '</div></div>';
+    if (had) { const i = $('#rcQ'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+    return;
+  }
+  const yms = [...new Set(S.months.map((m) => m.ym))].sort().reverse();
+  const st = receiptStatement(ui.rc.key, ui.rc.ym || null); ui.rc.st = st;
+  body.innerHTML = '<div class="soa"><div class="soa-top rc-top"><button class="plaque rc-back" data-rc-back type="button">‹ All people</button><label class="f"><select id="rcYm" aria-label="Which bills"><option value="">All unpaid</option>' + yms.map((y) => '<option value="' + y + '"' + (ui.rc.ym === y ? ' selected' : '') + '>' + esc(ymLabel(y)) + '</option>').join('') + '</select></label></div>' +
+    (st.perCard.length ? '<div class="rc-cards">' + st.perCard.map((x) => '<div class="rc-card"><i class="' + cardColor(x.c) + '"></i><span>' + esc(x.c.name) + '<small>' + esc(x.c.bank || '') + '</small></span><b class="n">' + money(x.st.owe) + '</b></div>').join('') + '</div>' : '') +
+    receiptHTML(st) + '</div><div class="row-act soa-act"><button class="counter-btn" data-rcshare="1" type="button">Share</button>' + (isApple() ? '' : '<button class="btn2" data-rcimage="1" type="button">Download</button>') + '<button class="btn2" data-closem="1" type="button">Close</button></div>';
+}
+/* which cards a person is on, with their balance on each (read only) */
+function openPersonCards(key) {
+  const P = allPeople(S).find((x) => x.key === key); if (!P) return;
+  const rows = activeCards().map((c) => {
+    const CP = allPeople(cardDataFor(c.id)).find((x) => x.key === key), listed = (S.cardPeople?.[c.id] || []).includes(key);
+    if (!CP?.lines.length && !listed) return '';
+    const st = CP ? personStatement(S, CP, null) : { owe: 0 }, total = CP ? CP.lines.reduce((n, l) => n + l.s.a, 0) : 0;
+    return '<div class="rc-card"><i class="' + cardColor(c) + '"></i><span>' + esc(c.name) + '<small>' + esc(c.bank || 'Credit card') + ' · ' + (CP?.lines.length || 0) + ' item' + ((CP?.lines.length || 0) === 1 ? '' : 's') + ' · total ' + money(total) + '</small></span><b class="n" style="color:' + (st.owe > 0.005 ? 'var(--bronze)' : 'var(--olive)') + '">' + money(st.owe) + '</b></div>';
+  }).filter(Boolean);
+  openModal(P.name + ' ' + idTag(key), '<div class="pv"><p class="help">' + (rows.length ? 'On ' + rows.length + ' card' + (rows.length === 1 ? '' : 's') + '. The amount on the right is what is still unpaid on that card.' : 'Not on any card yet.') + '</p><div class="pc-cards">' + rows.join('') + '</div><div class="row-act"><button class="btn2" data-closem="1" type="button">Close</button></div></div>');
+}
 function openSOA(key) {
   const P = people().find((x) => x.key === key); if (!P) return;
   ui.soa = { key, ym: ui.pm !== 'all' && P.lines.some((l) => l.m.ym === ui.pm) ? ui.pm : null };
@@ -1114,14 +1161,14 @@ function soaCanvas(st) {
   ctx.fillStyle = c.bg; ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = c.card; ctx.fillRect(32, 32, width - 64, height - 64);
 
-  text(single ? 'MONTHLY STATEMENT' : 'STATEMENT OF ACCOUNT', pad, 100, c.label, 700, 22);
+  text(st.title ? st.title.toUpperCase() : single ? 'MONTHLY STATEMENT' : 'STATEMENT OF ACCOUNT', pad, 100, c.label, 700, 22);
   text(st.name, pad, 158, c.ink, 700, 42);
-  text(single ? ymLabel(st.ym) + ' bill · due ' + fdue(getM(cardData(), st.ym).due) : 'All unpaid charges', pad, 198, c.muted, 400, 22);
+  text(st.sub || (single ? ymLabel(st.ym) + ' bill · due ' + fdue(getM(cardData(), st.ym).due) : 'All unpaid charges'), pad, 198, c.muted, 400, 22);
   rule(pad, 226, inner, c.accent, 4);
   if (!rows.length) text('Nothing unpaid', pad, listTop + 10, c.muted, 400, 23);
   rows.forEach((r) => {
     let y = listTop + r.y;
-    if (r.head) { text(ymLabel(r.g.m.ym) + ' · due ' + fdue(r.g.m.due), r.x, y, c.label, 700, 19); y += 38; }
+    if (r.head) { text(r.g.label || ymLabel(r.g.m.ym) + ' · due ' + fdue(r.g.m.due), r.x, y, c.label, 700, 19); y += 38; }
     text(money(r.l.s.a), r.x + colW, y, c.ink, 600, 22, 'right');
     r.title.forEach((t) => { text(t, r.x, y, c.ink, 600, 23); y += 29; });
     r.notes.forEach((t) => { text(t, r.x, y - 4, c.muted, 400, 18); y += 23; });
@@ -1189,7 +1236,7 @@ async function refreshSite(button) {
 document.addEventListener('click', (e) => {
   if (e.target.classList && e.target.classList.contains('scrim')) { requestClose(e.target.parentElement?.id === 'modal2' ? '#modal2' : '#modal'); return; }
   if (e.target.closest?.('#menuBtn')) { ui.menu = !ui.menu; render(); return; }
-  const t = e.target.closest('[data-review-sync],[data-resolve-sync],[data-refresh-site],[data-show-password],[data-rename-person],[data-confirm-person-delete],[data-menu-close],[data-go],[data-back],[data-month],[data-person],[data-act],[data-statements],[data-newym],[data-allpaid],[data-del],[data-split],[data-charge-for],[data-closem],[data-addrow],[data-rmrow],[data-equal],[data-share],[data-confirm-logout],[data-month-step],[data-discard],[data-set],[data-plancopy],[data-plansheet],[data-editplan],[data-copyshare],[data-copysave],[data-backup-export],[data-backup-replace],[data-backup-undo],[data-setting],[data-allperson],[data-delplan],[data-soa],[data-soashare],[data-soaimage],[data-soapaid],[data-reload],[data-toggle-person],[data-toggle-plan],[data-storage-refresh],[data-delete-month],[data-confirm-month],[data-delete-person],[data-hide-card],[data-confirm-hide-card],[data-delete-card],[data-confirm-delete-card],[data-restore-card],[data-rename-card],[data-edit-card],[data-pick-card],[data-month-filter],[data-this-month],[data-card-view],[data-next-card],[data-open-month],[data-open-person],[data-soa-due],[data-tog],[data-plantog],[data-confirm-payment]');
+  const t = e.target.closest('[data-review-sync],[data-resolve-sync],[data-refresh-site],[data-show-password],[data-rename-person],[data-confirm-person-delete],[data-menu-close],[data-go],[data-back],[data-month],[data-person],[data-act],[data-statements],[data-newym],[data-allpaid],[data-del],[data-split],[data-charge-for],[data-closem],[data-addrow],[data-rmrow],[data-equal],[data-share],[data-confirm-logout],[data-month-step],[data-discard],[data-set],[data-plancopy],[data-plansheet],[data-editplan],[data-copyshare],[data-copysave],[data-backup-export],[data-backup-replace],[data-backup-undo],[data-setting],[data-allperson],[data-delplan],[data-soa],[data-soashare],[data-soaimage],[data-soapaid],[data-reload],[data-toggle-person],[data-toggle-plan],[data-storage-refresh],[data-delete-month],[data-confirm-month],[data-delete-person],[data-hide-card],[data-confirm-hide-card],[data-delete-card],[data-confirm-delete-card],[data-restore-card],[data-rename-card],[data-edit-card],[data-pick-card],[data-rc-pick],[data-rc-back],[data-view-person],[data-rcshare],[data-rcimage],[data-month-filter],[data-this-month],[data-card-view],[data-next-card],[data-open-month],[data-open-person],[data-soa-due],[data-tog],[data-plantog],[data-confirm-payment]');
   if (!t) return; const d = t.dataset;
   if (d.reviewSync) { reviewSyncConflict(); return; }
   if (d.resolveSync) { resolveSyncConflict(d.resolveSync); return; }
@@ -1279,7 +1326,13 @@ document.addEventListener('click', (e) => {
   if (d.newym) { openMonth(d.newym); return; }
   if (d.act === 'charge') { openCharge(); return; }
   if (d.act === 'plan') { openPlan(); return; }
+  if (d.viewPerson) { t.closest('details')?.removeAttribute('open'); openPersonCards(d.viewPerson); return; }
   if (d.act === 'newmonth') { openMonth(); return; }
+  if (d.act === 'receipt') { ui.menu = false; render(); openReceipt(); return; }
+  if (d.rcPick) { ui.rc.key = d.rcPick; ui.rc.ym = ''; renderReceipt(); return; }
+  if (d.rcBack !== undefined) { ui.rc.key = null; renderReceipt(); return; }
+  if (d.rcshare) { shareSOA(ui.rc?.st); return; }
+  if (d.rcimage) { try { saveFile(soaFile(ui.rc.st)); } catch { toast('Image could not be downloaded'); } return; }
   if (d.act === 'person') { openPerson(); return; }
   if (d.act === 'addcard') { openCard(); return; }
   if (d.act === 'logout') { openModal('Log out?', '<div class="payment-confirm-copy"><p>Are you sure you want to log out?</p></div><div class="row-act payment-confirm-actions"><button class="counter-btn danger-btn" data-confirm-logout="1" type="button">Log out</button><button class="btn2" data-closem="1" type="button">Cancel</button></div>'); return; }
@@ -1360,6 +1413,7 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.closest?.('#modal form')) ui.formDirty = true;
   if (t.classList.contains('pn')) { const nw = t.closest('.prow').querySelector('.pnew'); nw.hidden = t.value !== '__new'; if (!nw.hidden) nw.focus(); updateAssigned(); return; }
+  if (t.id === 'rcYm') { ui.rc.ym = t.value; renderReceipt(); return; }
   if (t.id === 'soaym') { ui.soa.ym = t.value || null; renderSOA(); return; }
   if (t.id === 'soaDue') {
     const m = ui.soa?.ym && getM(S, ui.soa.ym, ui.cardId), v = t.value;
@@ -1403,6 +1457,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   const t = e.target;
+  if (t.id === 'rcQ') { ui.rc.q = t.value; renderReceipt(); return; }
   if (t.closest?.('#modal form')) ui.formDirty = true;
   if (t.id === 'pstart') { delete t.dataset.base; delete t.dataset.steps; }
   if (t.id === 'statementDay') {

@@ -33,7 +33,7 @@
     </div>
     <div class="dept-body" id="deptBody">
       <button class="menu-close" data-menu-close type="button" aria-label="Close menu"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-      <div class="card-switcher"><div id="cardStack" class="cstack" role="group" aria-label="Credit cards"></div><button class="add-card-btn" data-act="addcard" type="button" aria-label="Add Card" title="Add Card"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+      <div class="card-switcher"><div id="cardStack" class="cstack" role="group" aria-label="Credit cards"></div></div>
       <nav class="nav" aria-label="Pages">
         <button class="dl" data-go="dashboard" type="button">Overview</button>
         <button class="dl" data-go="month" type="button">Monthly card</button>
@@ -43,9 +43,7 @@
       </nav>
       <hr class="rule">
       <div class="tools">
-        <button class="counter-btn" data-act="charge" type="button">Add charge</button>
-        <button class="btn2" data-act="plan" type="button">New installment</button>
-        <button class="counter-btn alt" data-act="newmonth" type="button">New month</button>
+        <div class="tool-row"><button class="counter-btn alt" data-act="newmonth" type="button">New month</button><button class="counter-btn" data-act="receipt" type="button">Receipt</button></div>
         <button class="plaque sign-out" data-act="logout" type="button">Sign out</button>
       </div>
     </div>

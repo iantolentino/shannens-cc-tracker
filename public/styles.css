@@ -959,3 +959,50 @@ button.cs-front:active,.cs-back:active{transform:scale(.97)}
 /* let the shuffle move freely without being clipped */
 .card-switcher,.cs-wrap,#cardStack{overflow:visible!important}
 .cs-card{transform-origin:top center;will-change:transform}
+/* header: Add Card replaces the label */
+.cs-add{padding:4px 2px!important;font-weight:700;white-space:nowrap}
+/* sidebar tools: New month + Receipt side by side */
+.tool-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tool-row>button{width:100%;padding-inline:8px}
+/* receipt window */
+.rc-top{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}
+.rc-top .f{flex:none}
+.rc-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin:12px 0}
+.rc-card{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--stone);border-radius:10px;background:var(--counter)}
+.rc-card i{flex:none;width:28px;height:18px;border-radius:4px;background:linear-gradient(135deg,var(--cc),var(--cc2))}
+.rc-card span{flex:1;min-width:0;display:flex;flex-direction:column;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rc-card small{font-weight:400;opacity:.7}
+@media (max-width:600px){.rc-top{grid-template-columns:1fr}}
+/* iPad Air (820 x 1180 portrait, 1180 x 820 landscape) */
+@media (min-width:801px) and (max-width:1199px){
+  .shell{grid-template-columns:248px minmax(0,1fr)}
+  .wrap{padding-inline:20px}
+}
+/* iPad portrait: give the chart its own row, lists side by side underneath */
+@media (min-width:801px) and (max-width:1099px) and (orientation:portrait){
+  .ov{grid-template-rows:none;grid-auto-rows:auto}
+  .is-ov.shell{height:auto}.is-ov main{overflow:visible}.is-ov .wrap{height:auto}
+  .ov>.ov-t:nth-child(6){grid-column:span 12}
+  .ov>.ov-t:nth-child(n+7){grid-column:span 6}
+  .ov-bars{height:220px;flex:none}
+  .ov-list{overflow:visible;flex:none}
+}
+/* iPad landscape (1100-1279): use the tablet tile sizes so the top row is not cramped */
+@media (min-width:1100px) and (max-width:1279px){
+  .ov-t{grid-column:span var(--t)}.ov-hide-t{display:none}
+  .ov{grid-template-rows:auto auto minmax(0,1fr) minmax(0,1fr)}
+}
+.sp-row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pc-cards{display:grid;gap:8px;margin:10px 0 14px}
+.pv{padding:4px 20px 18px}
+/* receipt picker */
+.rc-search{position:relative;margin-bottom:10px}
+.rc-search svg{position:absolute;left:12px;top:50%;margin-top:-9px;color:var(--olive-dk);pointer-events:none}
+.rc-search input{width:100%;padding-left:40px}
+.rc-list{display:grid;gap:6px;max-height:60vh;overflow:auto}
+.rc-person{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:12px;width:100%;padding:10px 12px;border:1px solid var(--stone);border-radius:10px;background:var(--counter);text-align:left}
+.rc-person:hover{border-color:var(--olive);background:var(--olive-8)}
+.rc-top{grid-template-columns:auto 1fr!important}
+.rc-back{white-space:nowrap}
+.rc-cards{width:100%;align-self:stretch;grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}.rc-card span{min-width:110px}
+.soa .rc-cards{display:flex!important;flex-wrap:wrap}.soa .rc-card{flex:1 1 260px}
